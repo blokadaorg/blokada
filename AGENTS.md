@@ -166,6 +166,7 @@ On a fresh debug install, restore it with
 make test           # safe default: refreshes pub, Pigeon Dart outputs via gen-android,
                     # and build_runner before running the Flutter test suite
 make test-local     # fast local path: fvm flutter test --no-pub (assumes deps available)
+make -C android test # Android unit tests (needs make regen-android first)
 fvm flutter analyze # linting
 ```
 
