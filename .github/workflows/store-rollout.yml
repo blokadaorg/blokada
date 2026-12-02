@@ -127,16 +127,32 @@ jobs:
     environment: release
     timeout-minutes: 15
     permissions:
-      contents: write # pushes each step as a ramp/N/<pct> tag with git
+      contents: read # ramp/N/<pct> tags are pushed with the App token below
     env:
       FLAVOR: ${{ inputs.flavor }}
       ROLLOUT_ACTION: ${{ inputs.action }}
       ROLLOUT_FRACTION: ${{ inputs.fraction }}
       PLAY_ROLLOUT_FASTLANE_VERSION: "2.228.0"
     steps:
+      # The workflow's own token cannot push a tag at a build older than main
+      # once main has changed a workflow file since: GitHub refuses it as a
+      # workflow change. The blokada-ci App token carries workflows: write.
+      # A halt records no step, so it never waits on the App.
+      - uses: actions/create-github-app-token@v3
+        if: ${{ inputs.action != 'halt' }}
+        id: app
+        with:
+          client-id: ${{ secrets.BLOKADA_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BLOKADA_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-workflows: write
+
       - uses: actions/checkout@v7
         with:
           fetch-depth: 1
+          token: ${{ steps.app.outputs.token || github.token }}
 
       # The same release promote.yml pins. play-rollout.rb only uses supply's
       # Play client, which that pin does not affect, but it keeps one known
