@@ -226,11 +226,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: write # pushes golive/N/<store>
+      contents: read # golive/N/<store> tags are pushed with the App token below
     steps:
+      # The workflow's own token cannot push a tag at a build older than main
+      # once main has changed a workflow file since: GitHub refuses it as a
+      # workflow change. The blokada-ci App token carries workflows: write.
+      - uses: actions/create-github-app-token@v3
+        id: app
+        with:
+          client-id: ${{ secrets.BLOKADA_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BLOKADA_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-workflows: write
+
       - uses: actions/checkout@v7
         with:
           fetch-depth: 1
+          token: ${{ steps.app.outputs.token }}
 
       - name: Push go-live tags
         env:
