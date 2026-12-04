@@ -30,7 +30,23 @@ enum FunnelEvent {
   // reach the stage foreground, so they don't count.
   appForeground("app_foreground"),
   pulseOpenedHome("pulse_opened_home"),
-  pulseOpenedPush("pulse_opened_push");
+  pulseOpenedPush("pulse_opened_push"),
+  // What the app did after a weekly report push woke it (issue-tracker#453),
+  // exactly one per handled weekly_update. Posted means handed to the OS for
+  // the scheduled time; a drop there (OS cleared it, user swiped) isn't seen.
+  weeklyReportPosted("weekly_report_posted"),
+  // No cached account in the background start.
+  weeklyReportNoAccount("weekly_report_no_account"),
+  // Nothing to report this week, or the only candidate was dismissed.
+  weeklyReportNoEvent("weekly_report_no_event"),
+  // A pick without a toplist highlight or delta (the #298 marker rule).
+  weeklyReportNotPostable("weekly_report_not_postable"),
+  // The OS refused: notifications off for the app or its channel (Android),
+  // not authorized (iOS).
+  weeklyReportBlocked("weekly_report_blocked"),
+  // Anything else that threw: generating the pick, a payload the native side
+  // rejected, or scheduling.
+  weeklyReportFailed("weekly_report_failed");
 
   final String wire;
   final bool once;
@@ -98,7 +114,13 @@ class FunnelActor with Logging, Actor {
   /// Store builds only; dev and debug builds would skew the totals.
   final bool enabled;
 
-  FunnelActor({bool? enabled}) : enabled = enabled ?? (Core.act.isProd && Core.act.isRelease);
+  /// How long [send] with `wait` holds its caller for the network. Bounded
+  /// well under iOS's ~30s background fetch budget, which the FCM handler
+  /// shares with its own work.
+  final Duration waitBudget;
+
+  FunnelActor({bool? enabled, this.waitBudget = const Duration(seconds: 5)})
+    : enabled = enabled ?? (Core.act.isProd && Core.act.isRelease);
 
   Future<Set<String>>? _loading;
 
@@ -142,10 +164,14 @@ class FunnelActor with Logging, Actor {
     }
   }
 
-  /// Fire and forget: never throws, never retries and doesn't wait for the
-  /// network. A once-per-install event is marked sent before it goes out, so
-  /// a failed send is lost rather than counted twice.
-  Future<void> send(Marker m, FunnelEvent event) async {
+  /// Fire and forget: never throws, never retries and by default doesn't
+  /// wait for the network. A once-per-install event is marked sent before it
+  /// goes out, so a failed send is lost rather than counted twice.
+  ///
+  /// [wait] holds the caller until the post finishes or [waitBudget] passes:
+  /// for a background wake, where iOS suspends the app once the FCM handler
+  /// calls its completion.
+  Future<void> send(Marker m, FunnelEvent event, {bool wait = false}) async {
     if (!enabled) return;
     try {
       if (event.once) {
@@ -159,7 +185,17 @@ class FunnelActor with Logging, Actor {
         sent.add(event.wire);
         await _sent.change(m, Set.of(sent));
       }
-      unawaited(_post(m, event));
+      final post = _post(m, event);
+      if (!wait) {
+        unawaited(post);
+        return;
+      }
+      await post.timeout(
+        waitBudget,
+        onTimeout: () {
+          log(m).w("Funnel: ${event.wire} still in flight after ${waitBudget.inSeconds}s");
+        },
+      );
     } catch (e, s) {
       log(m).e(msg: "Funnel: could not send ${event.wire}", err: e, stack: s);
     }
@@ -190,6 +226,13 @@ class FunnelActor with Logging, Actor {
 void funnelSignal(Marker m, FunnelEvent event) {
   if (!Core.di.isRegistered<FunnelActor>(instanceName: "default")) return;
   unawaited(Core.get<FunnelActor>().send(m, event));
+}
+
+/// Sends a funnel signal and waits for it, within [FunnelActor.waitBudget].
+/// For a background wake, which may be suspended right after it returns.
+Future<void> funnelSignalAwaited(Marker m, FunnelEvent event) async {
+  if (!Core.di.isRegistered<FunnelActor>(instanceName: "default")) return;
+  await Core.get<FunnelActor>().send(m, event, wait: true);
 }
 
 class FunnelModule with Module {
