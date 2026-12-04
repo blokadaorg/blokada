@@ -153,6 +153,13 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # A new AVD every ISO week. A cached AVD goes bad with age: the one made
+      # 2026-11-19 hung System UI ("System UI isn't responding" over the app)
+      # on every boot from 2026-12-03, 14 days on, with nothing else changed.
+      - name: AVD cache week
+        id: avd-week
+        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+
       - name: Cache AVD
         id: avd-cache
         uses: actions/cache@v6
@@ -160,7 +167,7 @@ jobs:
           path: |
             ~/.android/avd/*
             ~/.android/adb*
-          key: avd-${{ env.EMULATOR_API_LEVEL }}-google_apis-x86_64-pixel_6-v2
+          key: avd-${{ env.EMULATOR_API_LEVEL }}-google_apis-x86_64-pixel_6-v2-${{ steps.avd-week.outputs.week }}
 
       - name: Cache Appium driver
         uses: actions/cache@v6
