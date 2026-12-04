@@ -474,6 +474,9 @@ class NotificationActor with Logging, Actor {
           ..w('Skipping background notification event without account context')
           ..pair('eventType', event.type)
           ..pair('eventId', event.eventId);
+        if (event.type == "weekly_update") {
+          await funnelSignalAwaited(m, FunnelEvent.weeklyReportNoAccount);
+        }
         return;
       }
 
@@ -491,20 +494,37 @@ class NotificationActor with Logging, Actor {
 
       final when = _resolveScheduleHint(event.scheduleHint);
       await log(m).trace('weeklyReport:fcmHandle', (m) async {
-        final reportEvent = await _weeklyReport.refreshAndPickForNotification(m);
-        if (reportEvent == null) {
-          log(m).w('weeklyReport:notification:noEvent');
-          return;
+        // One outcome per push, awaited: on iOS the background wake ends when
+        // this command completes (issue-tracker#453).
+        var outcome = FunnelEvent.weeklyReportFailed;
+        try {
+          final reportEvent = await _weeklyReport.refreshAndPickForNotification(m);
+          if (reportEvent == null) {
+            outcome = FunnelEvent.weeklyReportNoEvent;
+            log(m).w('weeklyReport:notification:noEvent');
+            return;
+          }
+          if (!reportEvent.isPostable) {
+            outcome = FunnelEvent.weeklyReportNotPostable;
+            log(m)
+              ..w('weeklyReport:notification:notPostable')
+              ..pair('eventId', reportEvent.id)
+              ..pair('type', reportEvent.type.name);
+            return;
+          }
+          final body = _buildWeeklyReportBody(reportEvent);
+          try {
+            await showWithBody(NotificationId.weeklyReport, m, body, when: when);
+          } catch (e) {
+            if (isNotificationsBlockedError(e)) {
+              outcome = FunnelEvent.weeklyReportBlocked;
+            }
+            rethrow;
+          }
+          outcome = FunnelEvent.weeklyReportPosted;
+        } finally {
+          await funnelSignalAwaited(m, outcome);
         }
-        if (!reportEvent.isPostable) {
-          log(m)
-            ..w('weeklyReport:notification:notPostable')
-            ..pair('eventId', reportEvent.id)
-            ..pair('type', reportEvent.type.name);
-          return;
-        }
-        final body = _buildWeeklyReportBody(reportEvent);
-        await showWithBody(NotificationId.weeklyReport, m, body, when: when);
       });
     });
   }
@@ -629,6 +649,15 @@ class NotificationActor with Logging, Actor {
       }
     }
   }
+}
+
+/// True when the native side refused to schedule because notifications are
+/// off. Matches Android `NotificationService.show` (`not scheduling ID: REASON`,
+/// in the message) and iOS `CommonBinding.scheduleNotification`
+/// (`unauthorized for notifications`, in the code).
+bool isNotificationsBlockedError(Object e) {
+  final text = e is PlatformException ? "${e.code} ${e.message}" : e.toString();
+  return text.contains("not scheduling") || text.contains("unauthorized for notifications");
 }
 
 DateTime? resolveNotificationScheduleHint(String? scheduleHint, DateTime now) {

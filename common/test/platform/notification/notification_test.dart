@@ -13,6 +13,7 @@ import 'package:common/src/platform/device/device.dart';
 import 'package:common/src/platform/stage/stage.dart';
 import 'package:common/src/shared/navigation.dart';
 import 'package:common/src/shared/layout/detail_pane_host.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mockito/annotations.dart';
 import 'package:mockito/mockito.dart';
@@ -43,9 +44,13 @@ class _RecordingFunnel extends FunnelActor {
   _RecordingFunnel() : super(enabled: true);
 
   final events = <FunnelEvent>[];
+  final waited = <FunnelEvent>[];
 
   @override
-  Future<void> send(Marker m, FunnelEvent event) async => events.add(event);
+  Future<void> send(Marker m, FunnelEvent event, {bool wait = false}) async {
+    events.add(event);
+    if (wait) waited.add(event);
+  }
 }
 
 void main() {
@@ -753,6 +758,137 @@ void main() {
       }
     });
   });
+
+  group("weekly report outcome signals", () {
+    final payload = jsonEncode({"v": "1", "type": "weekly_update", "event_id": "evt-1"});
+
+    Future<(_RecordingFunnel, MockNotificationChannel)> setUpFcm({
+      AccountStore? account,
+      WeeklyReportActor? weeklyReport,
+    }) async {
+      Core.register<AccountStore>(account ?? _accountStoreWithAccount());
+      Core.register<StageStore>(MockStageStore());
+      Core.register<PaymentActor>(_FakePaymentActor());
+      Core.register(NotificationsValue());
+      Core.register<WeeklyReportActor>(weeklyReport ?? _FakeWeeklyReportActor(_weeklyEvent()));
+      final ops = MockNotificationChannel();
+      Core.register<NotificationChannel>(ops);
+      final funnel = _RecordingFunnel();
+      Core.register<FunnelActor>(funnel);
+      Core.register<NotificationActor>(NotificationActor());
+      return (funnel, ops);
+    }
+
+    test("posted, and awaited for the background wake", () async {
+      await withTrace((m) async {
+        final (funnel, _) = await setUpFcm();
+        await Core.get<NotificationActor>().handleFcmEvent(m, payload);
+        expect(funnel.events, [FunnelEvent.weeklyReportPosted]);
+        expect(funnel.waited, [FunnelEvent.weeklyReportPosted]);
+      });
+    });
+
+    test("no account", () async {
+      await withTrace((m) async {
+        final (funnel, _) = await setUpFcm(account: AccountStore());
+        await Core.get<NotificationActor>().handleFcmEvent(m, payload);
+        expect(funnel.waited, [FunnelEvent.weeklyReportNoAccount]);
+      });
+    });
+
+    test("no event", () async {
+      await withTrace((m) async {
+        final (funnel, _) =
+            await setUpFcm(weeklyReport: _ScriptedWeeklyReportActor(() async => null));
+        await Core.get<NotificationActor>().handleFcmEvent(m, payload);
+        expect(funnel.waited, [FunnelEvent.weeklyReportNoEvent]);
+      });
+    });
+
+    test("not postable", () async {
+      await withTrace((m) async {
+        final notPostable = WeeklyReportEvent(
+          id: "event-id",
+          title: "Weekly report",
+          body: "Traffic changed",
+          type: WeeklyReportEventType.toplistChange,
+          icon: WeeklyReportIcon.chart,
+          score: 1,
+          generatedAt: DateTime.now().toUtc(),
+        );
+        final (funnel, _) = await setUpFcm(weeklyReport: _FakeWeeklyReportActor(notPostable));
+        await Core.get<NotificationActor>().handleFcmEvent(m, payload);
+        expect(funnel.waited, [FunnelEvent.weeklyReportNotPostable]);
+      });
+    });
+
+    // The shapes pigeon gives each platform's error (Kotlin: class name and
+    // toString(); Swift: the String error as the code).
+    for (final (platform, error) in [
+      (
+        "android",
+        PlatformException(
+          code: "Exception",
+          message: "java.lang.Exception: not scheduling weeklyReport: "
+              "notifications are disabled for the app",
+        ),
+      ),
+      ("ios", PlatformException(code: "unauthorized for notifications: 1", message: "String")),
+    ]) {
+      test("blocked by the OS on $platform", () async {
+        await withTrace((m) async {
+          final (funnel, ops) = await setUpFcm();
+          when(ops.doShow(any, any, any)).thenThrow(error);
+          await expectLater(
+            Core.get<NotificationActor>().handleFcmEvent(m, payload),
+            throwsA(isA<PlatformException>()),
+          );
+          expect(funnel.waited, [FunnelEvent.weeklyReportBlocked]);
+        });
+      });
+    }
+
+    test("failed scheduling", () async {
+      await withTrace((m) async {
+        final (funnel, ops) = await setUpFcm();
+        when(ops.doShow(any, any, any)).thenThrow(PlatformException(
+            code: "Exception", message: "java.lang.Exception: invalid weekly report payload"));
+        await expectLater(
+          Core.get<NotificationActor>().handleFcmEvent(m, payload),
+          throwsA(isA<PlatformException>()),
+        );
+        expect(funnel.waited, [FunnelEvent.weeklyReportFailed]);
+      });
+    });
+
+    test("failed generating the pick", () async {
+      await withTrace((m) async {
+        final (funnel, _) = await setUpFcm(
+          weeklyReport: _ScriptedWeeklyReportActor(() async => throw Exception("stats down")),
+        );
+        await expectLater(Core.get<NotificationActor>().handleFcmEvent(m, payload), throwsException);
+        expect(funnel.waited, [FunnelEvent.weeklyReportFailed]);
+      });
+    });
+
+    test("other push types send no weekly outcome", () async {
+      await withTrace((m) async {
+        final (funnel, _) = await setUpFcm(account: AccountStore());
+        await Core.get<NotificationActor>()
+            .handleFcmEvent(m, jsonEncode({"v": "1", "type": "account_expiry"}));
+        expect(funnel.events, isEmpty);
+      });
+    });
+  });
+}
+
+class _ScriptedWeeklyReportActor extends WeeklyReportActor {
+  final Future<WeeklyReportEvent?> Function() pick;
+
+  _ScriptedWeeklyReportActor(this.pick);
+
+  @override
+  Future<WeeklyReportEvent?> refreshAndPickForNotification(Marker m) => pick();
 }
 
 WeeklyReportEvent _weeklyEvent() {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -37,6 +38,8 @@ class _RecordingTransport implements FunnelTransport {
   final List<String> urls = [];
   final List<Map<String, dynamic>> bodies = [];
   Object? failWith;
+  // Completes the post when set, for tests that check waiting.
+  Completer<void>? hold;
 
   List<String> get events => bodies.map((b) => b["event"] as String).toList();
 
@@ -44,6 +47,7 @@ class _RecordingTransport implements FunnelTransport {
   Future<void> post(String url, String body) async {
     urls.add(url);
     bodies.add(jsonDecode(body) as Map<String, dynamic>);
+    if (hold != null) await hold!.future;
     if (failWith != null) throw failWith!;
   }
 }
@@ -148,6 +152,58 @@ void main() {
         await actor.send(m, FunnelEvent.onboardingIntro);
         await actor.send(m, FunnelEvent.pulseOpenedHome);
         expect(transport.events, ["onboarding_intro", "pulse_opened_home"]);
+      });
+    });
+
+    test('waits for the post only when asked', () async {
+      await withTrace((m) async {
+        final transport = await _setUp();
+        transport.hold = Completer<void>();
+        final actor = FunnelActor(enabled: true);
+
+        // Fire and forget returns while the post is still in flight.
+        await actor.send(m, FunnelEvent.pulseOpenedHome);
+
+        var done = false;
+        final waited = actor
+            .send(m, FunnelEvent.weeklyReportPosted, wait: true)
+            .then((_) => done = true);
+        await Future<void>.delayed(Duration.zero);
+        expect(done, isFalse);
+        transport.hold!.complete();
+        await waited;
+        expect(transport.events, ["pulse_opened_home", "weekly_report_posted"]);
+      });
+    });
+
+    test('a waited send gives up after the budget', () async {
+      await withTrace((m) async {
+        final transport = await _setUp();
+        transport.hold = Completer<void>();
+        final actor = FunnelActor(enabled: true, waitBudget: const Duration(milliseconds: 50));
+        final watch = Stopwatch()..start();
+        await actor.send(m, FunnelEvent.weeklyReportPosted, wait: true);
+        expect(watch.elapsed, greaterThanOrEqualTo(const Duration(milliseconds: 50)));
+        expect(transport.events, ["weekly_report_posted"]);
+        transport.hold!.complete();
+      });
+    });
+
+    test('a waited send that fails does not throw', () async {
+      await withTrace((m) async {
+        final transport = await _setUp();
+        transport.failWith = HttpCodeException(400, "unknown event");
+        await FunnelActor(enabled: true).send(m, FunnelEvent.weeklyReportFailed, wait: true);
+        expect(transport.events, ["weekly_report_failed"]);
+      });
+    });
+
+    test('funnelSignalAwaited waits through the registered actor', () async {
+      await withTrace((m) async {
+        final transport = await _setUp();
+        Core.register<FunnelActor>(FunnelActor(enabled: true));
+        await funnelSignalAwaited(m, FunnelEvent.weeklyReportNoEvent);
+        expect(transport.events, ["weekly_report_no_event"]);
       });
     });
 
