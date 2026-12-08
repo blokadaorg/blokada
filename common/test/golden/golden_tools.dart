@@ -92,7 +92,8 @@ Future<void> loadFonts({bool iosStandIns = false}) async {
 
 /// Boots the app's real modules in test mode (no platform channels; HTTP served
 /// by [FakeHttpChannel]) so screens can be rendered with stores seeded by the test.
-Future<void> bootModules(WidgetTester tester, {PlatformType platform = PlatformType.android}) async {
+Future<void> bootModules(WidgetTester tester,
+    {PlatformType platform = PlatformType.android, Flavor flavor = Flavor.v6}) async {
   await tester.runAsync(() async {
     await loadFonts(iosStandIns: platform == PlatformType.iOS);
     await I18nService.loadTranslations();
@@ -104,7 +105,7 @@ Future<void> bootModules(WidgetTester tester, {PlatformType platform = PlatformT
       // PlusModule's keypair actor starts loading before PlatformPlusModule registers
       // its channel; on a device real I/O hides that ordering, in tests it does not.
       Core.register<KeypairChannel>(NoOpPlusChannel());
-      await Modules().create(ActScreenplay(ActScenario.test, Flavor.v6, platform));
+      await Modules().create(ActScreenplay(ActScenario.test, flavor, platform));
       Core.register<HttpChannel>(FakeHttpChannel());
     } finally {
       Core.di.allowReassignment = false;
