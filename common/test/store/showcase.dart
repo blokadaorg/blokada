@@ -503,10 +503,10 @@ String _familyActivity(String tag, String? action, DateTime now) {
   });
 }
 
-/// When the account (and its leases) runs out: a year after the data's day.
-/// Fixed, so the captures stay the same; once the wall clock passes it, Settings
-/// shows the account as inactive and the date needs moving on.
-const showcaseActiveUntil = '2027-10-14T00:00:00Z';
+/// When the account and its leases run out. Fixed, so the captures stay the same.
+/// It must stay after today, or Settings shows the account as inactive and the
+/// store goldens break.
+const showcaseActiveUntil = '2034-12-31T00:00:00Z';
 
 /// An active account of [type] (`cloud`, `plus`), like seedCloudAccount but with
 /// a believable expiry.
