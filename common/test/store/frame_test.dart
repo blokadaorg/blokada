@@ -81,7 +81,7 @@ void main() {
   });
 
   group('renderStoreFrame', () {
-    for (final target in [duoOuterTarget, duoInnerTarget]) {
+    for (final target in storeTargets) {
       for (final theme in StoreTheme.values) {
         testWidgets('${theme.name} ${target.device.name}', (tester) async {
           await tester.runAsync(loadFonts);

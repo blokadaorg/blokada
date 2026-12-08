@@ -21,6 +21,7 @@ void main() {
               shell: set.shell(),
               isFamily: set.isFamily,
               open: shot.open,
+              covered: coveredOverflows(set, d),
               dpr: 1,
             );
             expect(img.width, d.flutterSize.width);

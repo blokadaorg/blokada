@@ -25,7 +25,7 @@ void main() {
   for (final set in [sixSet, familySet]) {
     for (final (i, shot) in set.shots.indexed) {
       final nn = '${i + 1}'.padLeft(2, '0');
-      for (final target in [duoOuterTarget, duoInnerTarget]) {
+      for (final target in storeTargets) {
         final d = target.device;
         testWidgets('${set.name} ${shot.id} ${d.name}', (tester) async {
           if (skipIfOverflows(set, shot, d)) return;
@@ -37,6 +37,7 @@ void main() {
             shell: set.shell(),
             isFamily: set.isFamily,
             open: shot.open,
+            covered: coveredOverflows(set, d),
             dpr: 3,
           );
           final file = File('$out/${set.app}/$locale/${nn}_${shot.id}_${d.name}.png');

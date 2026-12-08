@@ -21,27 +21,55 @@ class StoreTarget {
 
 const duoOuterTarget = StoreTarget(duoOuter, Size(1398, 2034));
 const duoInnerTarget = StoreTarget(duoInner, Size(2007, 2853));
+const duoInnerLandscapeTarget = StoreTarget(duoInnerLandscape, Size(2853, 2007));
+const storeTargets = [duoOuterTarget, duoInnerTarget, duoInnerLandscapeTarget];
 
-/// Where the caption and the phone sit on a target, in store pixels.
+/// Where the caption and the phone sit on a target, in store pixels. With
+/// [captionWidth] set, the caption is a column of that width at [captionSide],
+/// centred vertically beside the phone; otherwise it spans the top.
 class _Layout {
   const _Layout({
     required this.captionTop,
     required this.captionSize,
     required this.captionSide,
+    this.captionWidth,
     required this.phoneTop,
     required this.phoneLeft,
     required this.scale,
     required this.bezel,
     required this.radius,
     required this.tilt,
+    this.shadow = _shadow,
   });
 
   final double captionTop, captionSize, captionSide;
+  final double? captionWidth;
   final double phoneTop, phoneLeft, scale, bezel, radius, tilt;
+  final List<BoxShadow> shadow;
 }
 
 _Layout _layoutFor(StoreTarget target, StoreTheme theme) {
   final straight = theme == StoreTheme.family;
+  if (target.device.isLandscape) {
+    // Caption in the left third, the screen in the right two thirds, no bezel.
+    const scale = 2.0, side = 120.0, gap = 90.0;
+    final size = target.device.logical * scale;
+    final left = target.pixels.width - side - size.width;
+    return _Layout(
+      captionTop: 0,
+      captionSize: 110,
+      captionSide: side,
+      captionWidth: left - side - gap,
+      phoneTop: (target.pixels.height - size.height) / 2,
+      phoneLeft: left,
+      scale: scale,
+      bezel: 0,
+      radius: 40,
+      tilt: 0,
+      // The whole screen shows, so a soft shadow: the default reads as a slab below it.
+      shadow: _softShadow,
+    );
+  }
   switch (target.device.bar) {
     case BarStyle.duoColumn:
       const scale = 2.0, bezel = 12.0;
@@ -108,6 +136,7 @@ const _familyBackground = Stack(
 );
 
 const _shadow = [BoxShadow(color: Color(0x66000000), blurRadius: 40, offset: Offset(0, 20))];
+const _softShadow = [BoxShadow(color: Color(0x4D000000), blurRadius: 36, offset: Offset(0, 6))];
 
 /// The narrowest width, searched down from [maxWidth] in 8 px steps and never below
 /// `maxWidth * 0.6`, that keeps the line count of [maxWidth] and leaves at least two
@@ -256,6 +285,7 @@ class _Caption extends StatelessWidget {
     required this.subtitle,
     required this.size,
     required this.maxWidth,
+    required this.centred,
   });
 
   final StoreTheme theme;
@@ -263,10 +293,11 @@ class _Caption extends StatelessWidget {
   final String? subtitle;
   final double size;
   final double maxWidth;
+  final bool centred;
 
   @override
   Widget build(BuildContext context) {
-    final centred = theme == StoreTheme.family;
+    final family = theme == StoreTheme.family;
     final style = TextStyle(
       fontFamily: 'Roboto',
       fontWeight: FontWeight.w900,
@@ -281,6 +312,7 @@ class _Caption extends StatelessWidget {
     return SizedBox(
       width: balancedWidth(plain, style, maxWidth),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: centred ? CrossAxisAlignment.center : CrossAxisAlignment.start,
         children: [
           Text.rich(
@@ -290,7 +322,7 @@ class _Caption extends StatelessWidget {
                 for (final (text, accent) in spans)
                   TextSpan(
                     text: text,
-                    style: accent && centred ? const TextStyle(color: _familyAccent) : null,
+                    style: accent && family ? const TextStyle(color: _familyAccent) : null,
                   ),
               ],
             ),
@@ -353,18 +385,20 @@ class StoreFrame extends StatelessWidget {
         : DecoratedBox(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(layout.radius),
-              boxShadow: _shadow,
+              boxShadow: layout.shadow,
             ),
             child: ClipRRect(borderRadius: BorderRadius.circular(layout.radius), child: screen),
           );
 
-    final captionWidth = target.pixels.width - layout.captionSide * 2;
+    final side = layout.captionWidth != null;
+    final captionWidth = layout.captionWidth ?? target.pixels.width - layout.captionSide * 2;
     final caption = _Caption(
       theme: theme,
       title: title,
       subtitle: family ? null : subtitle,
       size: layout.captionSize,
       maxWidth: captionWidth,
+      centred: family && !side,
     );
 
     return SizedBox.fromSize(
@@ -375,15 +409,24 @@ class StoreFrame extends StatelessWidget {
           Positioned.fill(
             child: family ? _familyBackground : const DecoratedBox(decoration: _sixBackground),
           ),
-          Positioned(
-            left: layout.captionSide,
-            right: layout.captionSide,
-            top: layout.captionTop,
-            child: Align(
-              alignment: family ? Alignment.topCenter : Alignment.topLeft,
-              child: caption,
+          if (side)
+            Positioned(
+              left: layout.captionSide,
+              width: captionWidth,
+              top: 0,
+              bottom: 0,
+              child: Align(alignment: Alignment.centerLeft, child: caption),
+            )
+          else
+            Positioned(
+              left: layout.captionSide,
+              right: layout.captionSide,
+              top: layout.captionTop,
+              child: Align(
+                alignment: family ? Alignment.topCenter : Alignment.topLeft,
+                child: caption,
+              ),
             ),
-          ),
           Positioned(
             left: layout.phoneLeft,
             top: layout.phoneTop,

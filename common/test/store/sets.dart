@@ -1,4 +1,5 @@
 import 'package:common/src/app_variants/family/widget/device/device_section.dart';
+import 'package:common/src/app_variants/family/widget/home/home_devices.dart';
 import 'package:common/src/app_variants/family/widget/main_screen.dart';
 import 'package:common/src/app_variants/v6/widget/main_screen.dart';
 import 'package:common/src/core/core.dart';
@@ -7,6 +8,7 @@ import 'package:common/src/features/modal/domain/modal.dart';
 import 'package:common/src/platform/app/channel.pg.dart';
 import 'package:common/src/platform/stage/channel.pg.dart';
 import 'package:common/src/platform/stage/stage.dart';
+import 'package:common/src/shared/layout/window_shape.dart';
 import 'package:common/src/shared/navigation.dart';
 import 'package:common/src/shared/ui/common_card.dart';
 import 'package:common/src/shared/ui/top_bar.dart';
@@ -15,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mobx/mobx.dart';
 
 import '../golden/fixtures.dart';
+import '../golden/golden_tools.dart';
 import 'capture.dart';
 import 'family_fixtures.dart';
 import 'frame.dart';
@@ -59,21 +62,43 @@ class StoreSet {
   String get name => isFamily ? 'family' : 'six';
 }
 
-/// Shots skipped on the Duo outer screen, keyed `'<set name> <shot id>'`. Their
-/// fixed-height layouts overflow the 678 pt outer screen (as on any phone that
-/// short), so the capture fails on the overflow error until the app fixes them.
-const overflowsOnDuoOuter = {'family link', 'family lock'};
+const _shortSheet = 'fixed-height layout overflows the short screen';
+
+/// Shots skipped per device name, keyed `'<set name> <shot id>'`, with the reason.
+/// The app's layout overflows these screens, so the capture fails on the overflow
+/// error until the app fixes them:
+/// - the link sheet and the lock screen have fixed heights taller than the 678 pt
+///   outer screen and the 669 pt landscape inner screen;
+/// - Family home on an expanded window lays the devices out in two 500 pt columns,
+///   wider than the 867 pt landscape inner screen.
+const appOverflows = {
+  'duo_outer': {'family link': _shortSheet, 'family lock': _shortSheet},
+  'duo_inner_land': {
+    'family home': 'two-column device list is wider than the screen',
+    'family link': _shortSheet,
+    'family lock': _shortSheet,
+  },
+};
 
 /// Marks the running test skipped, with the reason, when [shot] of [set] overflows
 /// [device]; returns whether it did. Call it first in the test body: a `skip:` argument
 /// would not hold, since `make store-screenshots` runs with `--run-skipped`.
 bool skipIfOverflows(StoreSet set, StoreShot shot, StoreDevice device) {
-  if (device != duoOuter || !overflowsOnDuoOuter.contains('${set.name} ${shot.id}')) {
-    return false;
-  }
-  markTestSkipped('app layout overflows the 678 pt Duo outer screen');
+  final reason = appOverflows[device.name]?['${set.name} ${shot.id}'];
+  if (reason == null) return false;
+  markTestSkipped('app layout overflows ${device.name}: $reason');
   return true;
 }
+
+/// Widgets whose overflow on [device] a capture of [set] tolerates while they are
+/// covered by the screen it captures (see `captureScreen`). Family home sits under
+/// every device page; its overflow is the one `appOverflows` skips.
+Set<Type> coveredOverflows(StoreSet set, StoreDevice device) =>
+    set.isFamily && device == duoInnerLandscape ? const {HomeDevices} : const {};
+
+/// Whether the app lays [t]'s view out in two panes.
+bool isTwoPane(WidgetTester t) =>
+    windowShapeFor(t.view.physicalSize / t.view.devicePixelRatio) == WindowShape.expanded;
 
 /// Opens [p] the way the app does and lets the route transition run.
 Future<void> openPath(WidgetTester t, Paths p, {Object? arguments}) async {
@@ -94,14 +119,25 @@ Future<void> _cloud(WidgetTester t) async {
   seedAppStatus(AppStatus.activatedCloud);
 }
 
-StoreShot _sixShot(String id, Future<void> Function(WidgetTester) seed, {Paths? open}) =>
+/// A shot that opens [open], or runs [openWide] instead when the app shows two panes.
+StoreShot _sixShot(String id, Future<void> Function(WidgetTester) seed,
+        {Paths? open, Future<void> Function(WidgetTester)? openWide}) =>
     StoreShot(
       id: id,
       titleKey: 'store six $id title',
       subtitleKey: 'store six $id subtitle',
       seed: _seed(seed),
-      open: open == null ? null : (t) => openPath(t, open),
+      open: open == null
+          ? null
+          : (t) => openWide != null && isTwoPane(t) ? openWide(t) : openPath(t, open),
     );
+
+/// Taps the master row showing [text], so its detail fills the pane.
+Future<void> _select(WidgetTester t, String text) async {
+  await settleScreen(t);
+  await t.tap(find.text(text).first);
+  await t.pump(const Duration(milliseconds: 600));
+}
 
 final sixSet = StoreSet(
   app: 'ios-six',
@@ -110,8 +146,13 @@ final sixSet = StoreSet(
   shell: () => V6MainScreen(ctrl: Core.get<TopBarController>(), nav: NavigationPopObserver()),
   shots: [
     _sixShot('home', _cloud),
+    // Wide, Privacy Pulse already spreads into two columns. A domain detail would
+    // split it, but its favicons need the platform's image cache.
     _sixShot('pulse', _cloud, open: Paths.privacyPulse),
-    _sixShot('activity', _cloud, open: Paths.activity),
+    _sixShot('activity', _cloud, open: Paths.activity, openWide: (t) async {
+      await openPath(t, Paths.activity);
+      await _select(t, 'doubleclick.net');
+    }),
     _sixShot('plus', (t) async {
       await seedPlusAccount(t);
       await seedPlusActive(t);
@@ -125,7 +166,13 @@ final sixSet = StoreSet(
       await seedPlusAccount(t);
       await seedVpnDevices(t);
       seedAppStatus(AppStatus.activatedPlus);
-    }, open: Paths.settingsVpnDevices),
+    },
+        open: Paths.settingsVpnDevices,
+        // From Settings, so the list opens in its pane beside the settings.
+        openWide: (t) async {
+          await openPath(t, Paths.settings);
+          await openPath(t, Paths.settingsVpnDevices);
+        }),
   ],
 );
 
@@ -136,8 +183,12 @@ StoreShot _familyShot(String id, {Future<void> Function(WidgetTester)? open}) =>
       open: open,
     );
 
-Future<void> Function(WidgetTester) _openDevice(Paths p) =>
-    (t) => openPath(t, p, arguments: firstFamilyDevice());
+/// Opens the device page's [p]: pushed on narrow screens, in the device page's
+/// pane on two-pane ones.
+Future<void> Function(WidgetTester) _openDevice(Paths p) => (t) async {
+      if (isTwoPane(t)) await openPath(t, Paths.device, arguments: firstFamilyDevice());
+      await openPath(t, p, arguments: firstFamilyDevice());
+    };
 
 final familySet = StoreSet(
   app: 'ios-family',
@@ -148,6 +199,21 @@ final familySet = StoreSet(
     _familyShot('home'),
     _familyShot('shields', open: (t) async {
       await openPath(t, Paths.device, arguments: firstFamilyDevice());
+      if (isTwoPane(t)) {
+        // Wide: the device page beside its blocklists, scrolled to adult content.
+        await openPath(t, Paths.deviceFilters, arguments: firstFamilyDevice());
+        final pane = t.state<ScrollableState>(find
+            .ancestor(of: find.text('Child Profile'), matching: find.byType(Scrollable))
+            .first);
+        final adult = find.text('Adult Content');
+        for (var i = 0; i < 10 && adult.evaluate().isEmpty; i++) {
+          pane.position.jumpTo(pane.position.pixels + 200);
+          await t.pump();
+        }
+        await Scrollable.ensureVisible(t.element(adult.first), alignment: 0.3);
+        await t.pump();
+        return;
+      }
       // On short screens, scroll until the settings card with the blocklist count shows.
       // The list builds lazily, so step it down until the card exists, then align its end.
       final list = t.state<ScrollableState>(find

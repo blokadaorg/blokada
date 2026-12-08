@@ -15,8 +15,14 @@ App Store screenshots for Blokada 6 (`ios-six`) and Blokada Family
   They are how a UI change shows up in review.
 - Not committed: the framed store images. They are rendered on demand.
 
-Family `link` and `lock` are skipped on the outer screen (`overflowsOnDuoOuter`
-in `sets.dart`): the app's layout overflows the 678 pt screen.
+Targets: the Duo outer screen, the inner screen in portrait, and the inner
+screen in landscape (`duo_inner_land`, 867 pt wide for the app), where the app
+shows two panes: shots open a detail beside its list where one exists.
+
+Shots the app's layout overflows are skipped (`appOverflows` in `sets.dart`):
+Family `link` and `lock` on the outer and landscape inner screens (too short),
+and Family `home` on the landscape inner screen (its two device columns need
+1000 pt).
 
 ## Add a shot
 
