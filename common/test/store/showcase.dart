@@ -2,10 +2,13 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:common/src/core/core.dart';
+import 'package:common/src/features/api/domain/api.dart' as api;
 import 'package:common/src/features/filter/domain/filter.dart';
 import 'package:common/src/features/plus/domain/gateway/gateway.dart';
 import 'package:common/src/features/plus/domain/lease/lease.dart';
 import 'package:common/src/features/plus/domain/plus.dart';
+import 'package:common/src/platform/account/account.dart';
+import 'package:common/src/platform/account/api.dart';
 import 'package:common/src/platform/app/channel.pg.dart';
 import 'package:common/src/platform/device/device.dart';
 import 'package:common/src/platform/stats/model.dart';
@@ -500,6 +503,24 @@ String _familyActivity(String tag, String? action, DateTime now) {
   });
 }
 
+/// When the account (and its leases) runs out: a year after the data's day.
+/// Fixed, so the captures stay the same; once the wall clock passes it, Settings
+/// shows the account as inactive and the date needs moving on.
+const showcaseActiveUntil = '2027-10-14T00:00:00Z';
+
+/// An active account of [type] (`cloud`, `plus`), like seedCloudAccount but with
+/// a believable expiry.
+Future<void> seedShowcaseAccount(WidgetTester tester, String type) async {
+  // The API layer reads the id from AccountId, which AccountStore sets on load.
+  await tester.runAsync(() => Core.get<api.AccountId>().change(Markers.testing, 'testaccount01'));
+  runInAction(() {
+    Core.get<AccountStore>().account = AccountState(
+      'testaccount01',
+      JsonAccount(id: 'testaccount01', activeUntil: showcaseActiveUntil, active: true, type: type),
+    );
+  });
+}
+
 /// This phone, named as the activity rows name it.
 void seedShowcaseDevice() {
   runInAction(() {
@@ -548,7 +569,7 @@ Future<void> seedShowcaseVpnDevices(WidgetTester tester) async {
     accountId: 'testaccount01',
     publicKey: 'devicePublicKey0$n=',
     gatewayId: 'gatewayPublicKey02=',
-    expires: '2099-01-01T00:00:00Z',
+    expires: showcaseActiveUntil,
     alias: alias,
     vip4: '10.143.0.$n',
     vip6: 'fdad:b10c:a::$n',

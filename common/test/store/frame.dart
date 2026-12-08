@@ -31,6 +31,7 @@ class _Layout {
   const _Layout({
     required this.captionTop,
     required this.captionSize,
+    double? captionMinSize,
     required this.captionSide,
     this.captionWidth,
     required this.phoneTop,
@@ -40,9 +41,12 @@ class _Layout {
     required this.radius,
     required this.tilt,
     this.shadow = _shadow,
-  });
+  }) : captionMinSize = captionMinSize ?? captionSize;
 
   final double captionTop, captionSize, captionSide;
+
+  /// The caption shrinks down to this size while its last line is one word.
+  final double captionMinSize;
   final double? captionWidth;
   final double phoneTop, phoneLeft, scale, bezel, radius, tilt;
   final List<BoxShadow> shadow;
@@ -58,6 +62,8 @@ _Layout _layoutFor(StoreTarget target, StoreTheme theme) {
     return _Layout(
       captionTop: 0,
       captionSize: 110,
+      // The column is narrow: long words leave a lone last word at full size.
+      captionMinSize: 86,
       captionSide: side,
       captionWidth: left - side - gap,
       phoneTop: (target.pixels.height - size.height) / 2,
@@ -139,7 +145,7 @@ const _shadow = [BoxShadow(color: Color(0x66000000), blurRadius: 40, offset: Off
 const _softShadow = [BoxShadow(color: Color(0x4D000000), blurRadius: 36, offset: Offset(0, 6))];
 
 /// The narrowest width, searched down from [maxWidth] in 8 px steps and never below
-/// `maxWidth * 0.6`, that keeps the line count of [maxWidth] and leaves at least two
+/// `maxWidth * 0.6` or the widest word (so no word breaks), that keeps the line count of [maxWidth] and leaves at least two
 /// words on the last line. Returns [maxWidth] when no such width exists.
 double balancedWidth(String text, TextStyle style, double maxWidth) {
   final painter = TextPainter(
@@ -151,8 +157,18 @@ double balancedWidth(String text, TextStyle style, double maxWidth) {
     final lineCount = painter.computeLineMetrics().length;
     if (lineCount <= 1) return maxWidth;
 
+    var widestWord = 0.0;
+    for (final word in text.split(RegExp(r'\s+'))) {
+      final p = TextPainter(
+        text: TextSpan(text: word, style: style),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      widestWord = widestWord > p.width ? widestWord : p.width;
+      p.dispose();
+    }
+
     double? best;
-    for (var w = maxWidth; w >= maxWidth * 0.6; w -= 8) {
+    for (var w = maxWidth; w >= maxWidth * 0.6 && w >= widestWord; w -= 8) {
       painter.layout(maxWidth: w);
       if (painter.computeLineMetrics().length != lineCount) break;
       final last = painter.getLineBoundary(TextPosition(offset: text.length));
@@ -160,6 +176,22 @@ double balancedWidth(String text, TextStyle style, double maxWidth) {
       if (words.length >= 2) best = w;
     }
     return best ?? maxWidth;
+  } finally {
+    painter.dispose();
+  }
+}
+
+/// Whether [text] laid out at [width] wraps and ends on a line of one word.
+bool endsOnOneWord(String text, TextStyle style, double width) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    textDirection: TextDirection.ltr,
+  );
+  try {
+    painter.layout(maxWidth: width);
+    if (painter.computeLineMetrics().length <= 1) return false;
+    final last = painter.getLineBoundary(TextPosition(offset: text.length));
+    return text.substring(last.start, last.end).trim().split(RegExp(r'\s+')).length < 2;
   } finally {
     painter.dispose();
   }
@@ -284,6 +316,7 @@ class _Caption extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.size,
+    required this.minSize,
     required this.maxWidth,
     required this.centred,
   });
@@ -291,31 +324,49 @@ class _Caption extends StatelessWidget {
   final StoreTheme theme;
   final String title;
   final String? subtitle;
-  final double size;
+  final double size, minSize;
   final double maxWidth;
   final bool centred;
+
+  static TextStyle _titleStyle(double size) => TextStyle(
+    fontFamily: 'Roboto',
+    fontWeight: FontWeight.w900,
+    fontSize: size,
+    height: 1.05,
+    letterSpacing: -0.5,
+    color: Colors.white,
+  );
 
   @override
   Widget build(BuildContext context) {
     final family = theme == StoreTheme.family;
-    final style = TextStyle(
-      fontFamily: 'Roboto',
-      fontWeight: FontWeight.w900,
-      fontSize: size,
-      height: 1.05,
-      letterSpacing: -0.5,
-      color: Colors.white,
-    );
     final spans = accentSpans(title);
     final plain = spans.map((s) => s.$1).join();
+    // Shrink, down to minSize, while no balanced width avoids a lone last word.
+    var fitted = size;
+    while (fitted > minSize &&
+        endsOnOneWord(
+          plain,
+          _titleStyle(fitted),
+          balancedWidth(plain, _titleStyle(fitted), maxWidth),
+        )) {
+      fitted -= 2;
+    }
+    final style = _titleStyle(fitted);
+    final subStyle = TextStyle(
+      fontFamily: 'Roboto',
+      fontWeight: FontWeight.w500,
+      fontSize: fitted * 0.42,
+      color: Colors.white.withValues(alpha: 0.9),
+    );
     final align = centred ? TextAlign.center : TextAlign.left;
-    return SizedBox(
-      width: balancedWidth(plain, style, maxWidth),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: centred ? CrossAxisAlignment.center : CrossAxisAlignment.start,
-        children: [
-          Text.rich(
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: centred ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: balancedWidth(plain, style, maxWidth),
+          child: Text.rich(
             TextSpan(
               style: style,
               children: [
@@ -328,21 +379,16 @@ class _Caption extends StatelessWidget {
             ),
             textAlign: align,
           ),
-          if (subtitle != null) ...[
-            SizedBox(height: size * 0.3),
-            Text(
-              subtitle!,
-              textAlign: align,
-              style: TextStyle(
-                fontFamily: 'Roboto',
-                fontWeight: FontWeight.w500,
-                fontSize: size * 0.42,
-                color: Colors.white.withValues(alpha: 0.9),
-              ),
-            ),
-          ],
+        ),
+        if (subtitle != null) ...[
+          SizedBox(height: fitted * 0.3),
+          // Balanced on its own: the title's width would orphan its last word.
+          SizedBox(
+            width: balancedWidth(subtitle!, subStyle, maxWidth),
+            child: Text(subtitle!, textAlign: align, style: subStyle),
+          ),
         ],
-      ),
+      ],
     );
   }
 }
@@ -397,6 +443,7 @@ class StoreFrame extends StatelessWidget {
       title: title,
       subtitle: family ? null : subtitle,
       size: layout.captionSize,
+      minSize: layout.captionMinSize,
       maxWidth: captionWidth,
       centred: family && !side,
     );

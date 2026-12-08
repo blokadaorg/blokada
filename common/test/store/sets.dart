@@ -3,6 +3,7 @@ import 'package:common/src/app_variants/family/widget/home/home_devices.dart';
 import 'package:common/src/app_variants/family/widget/main_screen.dart';
 import 'package:common/src/app_variants/v6/widget/main_screen.dart';
 import 'package:common/src/core/core.dart';
+import 'package:common/src/features/filter/ui/filter.dart';
 import 'package:common/src/features/lock/domain/lock.dart';
 import 'package:common/src/features/modal/domain/modal.dart';
 import 'package:common/src/platform/app/channel.pg.dart';
@@ -118,7 +119,7 @@ Future<void> Function(WidgetTester) _seed(Future<void> Function(WidgetTester) ex
     };
 
 Future<void> _cloud(WidgetTester t) async {
-  await seedCloudAccount(t);
+  await seedShowcaseAccount(t, 'cloud');
   seedAppStatus(AppStatus.activatedCloud);
 }
 
@@ -157,16 +158,16 @@ final sixSet = StoreSet(
       await _select(t, 'events.appsflyer.com');
     }),
     _sixShot('plus', (t) async {
-      await seedPlusAccount(t);
+      await seedShowcaseAccount(t, 'plus');
       await seedShowcasePlusActive(t);
     }),
     _sixShot('blocklists', (t) async {
-      await seedCloudAccount(t);
+      await seedShowcaseAccount(t, 'cloud');
       await seedShowcaseBlocklists(t);
       seedAppStatus(AppStatus.activatedCloud);
     }, open: Paths.advanced),
     _sixShot('devices', (t) async {
-      await seedPlusAccount(t);
+      await seedShowcaseAccount(t, 'plus');
       await seedShowcaseVpnDevices(t);
       seedAppStatus(AppStatus.activatedPlus);
     },
@@ -213,7 +214,11 @@ final familySet = StoreSet(
           pane.position.jumpTo(pane.position.pixels + 200);
           await t.pump();
         }
-        await Scrollable.ensureVisible(t.element(adult.first), alignment: 0.3);
+        // Start the card cleanly below the 100 pt top bar, with a gap.
+        final card = find.ancestor(of: adult.first, matching: find.byType(FilterWidget)).first;
+        await Scrollable.ensureVisible(t.element(card));
+        await t.pump();
+        pane.position.jumpTo(pane.position.pixels + t.getRect(card).top - 116);
         await t.pump();
         return;
       }

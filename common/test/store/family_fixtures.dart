@@ -33,7 +33,7 @@ Future<void> seedFamily(WidgetTester tester) async {
       'testaccount01',
       JsonAccount(
         id: 'testaccount01',
-        activeUntil: '2099-01-01T00:00:00Z',
+        activeUntil: showcaseActiveUntil,
         active: true,
         type: 'family',
       ),
