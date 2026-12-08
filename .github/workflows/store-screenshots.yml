@@ -1,0 +1,39 @@
+name: Store screenshots
+
+# Renders the App Store screenshots (iPhone Duo, en-US) for Blokada 6 and
+# Family and uploads them as an artifact. Manual only: run it on the commit
+# whose UI and captions should go to the store.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    name: Render store screenshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      LANG: en_US.UTF-8
+      LC_ALL: en_US.UTF-8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          fetch-depth: 1
+
+      - uses: ./.github/actions/setup-flutter
+
+      - name: Render screenshots
+        working-directory: common
+        run: |
+          make pub gen
+          make store-screenshots
+
+      - name: Upload screenshots
+        uses: actions/upload-artifact@v7
+        with:
+          name: store-screenshots-${{ github.run_id }}
+          path: common/build/store_screenshots/
+          if-no-files-found: error

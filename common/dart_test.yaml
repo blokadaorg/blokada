@@ -1,0 +1,3 @@
+tags:
+  store:
+    skip: "Renders store screenshots; run with make store-screenshots"

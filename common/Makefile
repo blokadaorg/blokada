@@ -7,7 +7,7 @@ OUTPUT_DIR := build/pigeon/
 # Default target
 .DEFAULT_GOAL := build
 
-.PHONY: test test-local analyze clean pub pub-verify gen-android gen-ios runner \
+.PHONY: test test-local analyze clean pub pub-verify gen-android gen-ios runner store-screenshots \
 	lib lib-debug lib-debug-mocked \
         build-android build-ios build patch-ios-podfile \
 	other-lib-ios-debug other-build-web
@@ -23,6 +23,13 @@ analyze:
 
 clean:
 	$(FLUTTER) clean
+
+# Render the App Store screenshots (iPhone Duo, en-US) into STORE_OUT/<app>/en-US/.
+# The tests are tagged `store` and skipped by default (dart_test.yaml).
+STORE_OUT ?= build/store_screenshots
+store-screenshots:
+	rm -rf $(STORE_OUT)
+	STORE_OUT=$(STORE_OUT) $(FLUTTER) test --no-pub --run-skipped --tags store test/store/store_frames_test.dart
 
 
 # Build everything from scratch (release)

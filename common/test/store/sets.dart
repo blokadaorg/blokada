@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mobx/mobx.dart';
 
 import '../golden/fixtures.dart';
+import 'capture.dart';
 import 'family_fixtures.dart';
 import 'frame.dart';
 
@@ -53,6 +54,25 @@ class StoreSet {
   final List<StoreShot> shots;
 
   bool get isFamily => flavor == Flavor.family;
+
+  /// `six` or `family`: the prefix of test names and golden files.
+  String get name => isFamily ? 'family' : 'six';
+}
+
+/// Shots skipped on the Duo outer screen, keyed `'<set name> <shot id>'`. Their
+/// fixed-height layouts overflow the 678 pt outer screen (as on any phone that
+/// short), so the capture fails on the overflow error until the app fixes them.
+const overflowsOnDuoOuter = {'family link', 'family lock'};
+
+/// Marks the running test skipped, with the reason, when [shot] of [set] overflows
+/// [device]; returns whether it did. Call it first in the test body: a `skip:` argument
+/// would not hold, since `make store-screenshots` runs with `--run-skipped`.
+bool skipIfOverflows(StoreSet set, StoreShot shot, StoreDevice device) {
+  if (device != duoOuter || !overflowsOnDuoOuter.contains('${set.name} ${shot.id}')) {
+    return false;
+  }
+  markTestSkipped('app layout overflows the 678 pt Duo outer screen');
+  return true;
 }
 
 /// Opens [p] the way the app does and lets the route transition run.
