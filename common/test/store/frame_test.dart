@@ -15,6 +15,22 @@ TextPainter _layout(String text, TextStyle style, double width) => TextPainter(
   textDirection: TextDirection.ltr,
 )..layout(maxWidth: width);
 
+/// The words on the last laid-out line: the line holding the last character.
+List<String> _lastLineWords(TextPainter painter, String text) {
+  final lines = painter.computeLineMetrics();
+  final range = painter.getLineBoundary(TextPosition(offset: text.length - 1));
+  final last = painter.getBoxesForSelection(
+    TextSelection(baseOffset: range.start, extentOffset: range.end),
+  );
+  // The range must sit on the last line, not an earlier one.
+  final line = lines.last;
+  expect(
+    last.first.toRect().center.dy,
+    inInclusiveRange(line.baseline - line.height, line.baseline + line.descent),
+  );
+  return text.substring(range.start, range.end).trim().split(RegExp(r'\s+'));
+}
+
 Future<ui.Image> _solidCapture(Size size) async {
   final recorder = ui.PictureRecorder();
   Canvas(recorder).drawRect(Offset.zero & size, Paint()..color = const Color(0xFF2E7D32));
@@ -23,20 +39,39 @@ Future<ui.Image> _solidCapture(Size size) async {
 
 void main() {
   group('balancedWidth', () {
-    testWidgets('leaves at least two words on the last line', (tester) async {
+    testWidgets('narrows a caption that ends on one word', (tester) async {
       await tester.runAsync(loadFonts);
       const text = 'See who tries to track you';
+      const maxWidth = 1707.0;
       final style = _style(150);
-      final full = _layout(text, style, 1707);
-      expect(full.computeLineMetrics().length, greaterThan(1));
+      final full = _layout(text, style, maxWidth);
+      final lineCount = full.computeLineMetrics().length;
+      expect(lineCount, greaterThan(1));
+      expect(_lastLineWords(full, text), [
+        'you',
+      ], reason: 'precondition: full width orphans a word');
 
-      final width = balancedWidth(text, style, 1707);
+      final width = balancedWidth(text, style, maxWidth);
+      expect(width, lessThan(maxWidth));
+      expect(width, greaterThanOrEqualTo(maxWidth * 0.6));
       final painter = _layout(text, style, width);
-      final lines = painter.computeLineMetrics();
-      expect(lines.length, full.computeLineMetrics().length);
-      final lastStart = painter.getPositionForOffset(Offset(0, lines.last.baseline)).offset;
-      final lastLine = text.substring(lastStart).trim();
-      expect(lastLine.split(' ').length, greaterThanOrEqualTo(2), reason: 'last line: $lastLine');
+      expect(painter.computeLineMetrics().length, lineCount);
+      expect(_lastLineWords(painter, text).length, greaterThanOrEqualTo(2));
+    });
+
+    testWidgets('keeps full width when no narrower width avoids the orphan', (tester) async {
+      await tester.runAsync(loadFonts);
+      // Two equal long words: wrapped, the last line is always one word.
+      const word = 'Supercalifragilistic';
+      const text = '$word $word';
+      final style = _style(150);
+      final wordWidth = _layout(word, style, double.infinity).width;
+      final maxWidth = wordWidth * 1.8;
+      final full = _layout(text, style, maxWidth);
+      expect(full.computeLineMetrics().length, 2);
+      expect(_lastLineWords(full, text), [word]);
+
+      expect(balancedWidth(text, style, maxWidth), maxWidth);
     });
 
     testWidgets('keeps a one-line caption at full width', (tester) async {
