@@ -39,9 +39,7 @@ class Captions {
   Captions._(this._strings);
 
   static Captions load(String locale) {
-    final path = locale == 'en-US'
-        ? '../deps/translate/v6/Store.strings'
-        : '../deps/translate/build/v6/${locale.split('-').first}.lproj/Store.strings';
+    final path = storeStringsPath(locale, exists: (p) => File(p).existsSync());
     return Captions._(parseStrings(File(path).readAsStringSync()));
   }
 
@@ -50,4 +48,15 @@ class Captions {
     if (value == null) throw StateError('missing store caption: $key');
     return value;
   }
+}
+
+/// Resolves the Store.strings path for [locale]: the exact `<locale>.lproj` first, then the
+/// language-only `<lang>.lproj`. en-US reads the source file.
+String storeStringsPath(String locale, {required bool Function(String path) exists}) {
+  if (locale == 'en-US') return '../deps/translate/v6/Store.strings';
+  String lproj(String l) => '../deps/translate/build/v6/$l.lproj/Store.strings';
+  for (final l in [locale, locale.split('-').first]) {
+    if (exists(lproj(l))) return lproj(l);
+  }
+  throw StateError('no store captions for locale: $locale');
 }
