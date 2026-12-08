@@ -1,6 +1,9 @@
 import 'package:common/src/core/core.dart';
 import 'package:common/src/features/api/domain/api.dart' as api;
 import 'package:common/src/features/filter/domain/filter.dart';
+import 'package:common/src/features/plus/domain/gateway/gateway.dart';
+import 'package:common/src/features/plus/domain/lease/lease.dart';
+import 'package:common/src/features/plus/domain/plus.dart';
 import 'package:common/src/platform/account/account.dart';
 import 'package:common/src/platform/account/api.dart';
 import 'package:common/src/platform/app/app.dart';
@@ -26,6 +29,59 @@ Future<void> seedCloudAccount(WidgetTester tester) async {
         type: 'cloud',
       ),
     );
+  });
+}
+
+/// A Plus account, otherwise like [seedCloudAccount].
+Future<void> seedPlusAccount(WidgetTester tester) async {
+  await tester.runAsync(() => Core.get<api.AccountId>().change(Markers.testing, 'testaccount01'));
+  runInAction(() {
+    Core.get<AccountStore>().account = AccountState(
+      'testaccount01',
+      JsonAccount(
+        id: 'testaccount01',
+        activeUntil: '2099-01-01T00:00:00Z',
+        active: true,
+        type: 'plus',
+      ),
+    );
+  });
+}
+
+/// Plus switched on and connected to Stockholm. The home Plus card reacts only
+/// to MobX state, so the values go first and the app status last.
+Future<void> seedPlusActive(WidgetTester tester) async {
+  await tester.runAsync(() async {
+    await Core.get<PlusEnabledValue>().change(Markers.testing, true);
+    // No country: the flag emoji has no glyph in the test fonts.
+    await Core.get<CurrentGatewayValue>().change(
+        Markers.testing,
+        Gateway('gatewayPublicKey01=', 'europe-north1', 'stockholm', 10, '192.0.2.10',
+            '2001:db8::10', 51820, null));
+  });
+  seedAppStatus(AppStatus.activatedPlus);
+}
+
+/// Three devices on Plus. The list marks "this device" by identity, so the
+/// current lease is the same instance as the first one.
+Future<void> seedVpnDevices(WidgetTester tester) async {
+  Lease lease(String alias, String key, int n) => Lease(
+        accountId: 'testaccount01',
+        publicKey: key,
+        gatewayId: 'gatewayPublicKey01=',
+        expires: '2099-01-01T00:00:00Z',
+        alias: alias,
+        vip4: '10.143.0.$n',
+        vip6: 'fdad:b10c:a::$n',
+      );
+  final iphone = lease('iPhone', 'devicePublicKey01=', 1);
+  await tester.runAsync(() async {
+    await Core.get<LeasesValue>().change(Markers.testing, [
+      iphone,
+      lease('MacBook', 'devicePublicKey02=', 2),
+      lease('iPad', 'devicePublicKey03=', 3),
+    ]);
+    await Core.get<CurrentLeaseValue>().change(Markers.testing, iphone);
   });
 }
 
