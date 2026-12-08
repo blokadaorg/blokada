@@ -19,6 +19,9 @@ App Store screenshots for Blokada 6 (`ios-six`) and Blokada Family
 Targets: the Duo outer screen, the inner screen in portrait, and the inner
 screen in landscape (`duo_inner_land`, 867 pt wide for the app), where the app
 shows two panes: shots open a detail beside its list where one exists.
+`make store-screenshots` renders only the outer and portrait inner screens
+(`publishedTargets` in `frame.dart`); landscape waits for a wide Home layout,
+and its captures are still checked as goldens.
 
 Shots the app's layout overflows are skipped (`appOverflows` in `sets.dart`):
 Family `link` and `lock` on the outer and landscape inner screens (too short),

@@ -26,7 +26,7 @@ void main() {
   for (final set in [sixSet, familySet]) {
     for (final (i, shot) in set.shots.indexed) {
       final nn = '${i + 1}'.padLeft(2, '0');
-      for (final target in storeTargets) {
+      for (final target in publishedTargets) {
         final d = target.device;
         testWidgets('${set.name} ${shot.id} ${d.name}', (tester) async {
           if (skipIfOverflows(set, shot, d)) return;

@@ -24,6 +24,10 @@ const duoInnerTarget = StoreTarget(duoInner, Size(2007, 2853));
 const duoInnerLandscapeTarget = StoreTarget(duoInnerLandscape, Size(2853, 2007));
 const storeTargets = [duoOuterTarget, duoInnerTarget, duoInnerLandscapeTarget];
 
+/// The targets `make store-screenshots` renders for upload. Landscape inner
+/// waits for a wide Home layout; its captures stay checked as goldens.
+const publishedTargets = [duoOuterTarget, duoInnerTarget];
+
 /// Where the caption and the phone sit on a target, in store pixels. With
 /// [captionWidth] set, the caption is a column of that width at [captionSide],
 /// centred vertically beside the phone; otherwise it spans the top.
