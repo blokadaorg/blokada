@@ -18,6 +18,12 @@ class FakeHttpChannel with HttpChannel {
         // A non-empty start asks for the page before it; there is only one page.
         if ((params['start'] ?? '').isNotEmpty) return jsonEncode({'activity': []});
         return _activity(params['action']);
+      case '/v2/activity/devices':
+        return jsonEncode({
+          'devices': [
+            {'device_name': 'Pixel', 'last_seen': _now.toIso8601String()},
+          ]
+        });
       case '/v2/customlist':
         return jsonEncode({'customlist': []});
     }
