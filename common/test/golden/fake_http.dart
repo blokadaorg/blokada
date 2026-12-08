@@ -99,7 +99,7 @@ Map<String, dynamic> _familyDevice(String tag, String alias, {Map<String, dynami
       'retention': '24h',
       'profile_id': familyChildProfileId,
       'last_heartbeat': '2026-10-14T15:00:00Z',
-      'schedule': ?schedule,
+      if (schedule != null) 'schedule': schedule,
     };
 
 // The device the link sheet creates. It never sends a heartbeat, so the sheet
