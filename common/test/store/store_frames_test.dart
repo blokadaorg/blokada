@@ -12,6 +12,7 @@ import 'capture.dart';
 import 'captions.dart';
 import 'frame.dart';
 import 'sets.dart';
+import 'showcase.dart';
 
 /// Renders the App Store screenshots into `$STORE_OUT/<app>/en-US/`. Skipped by default
 /// (see dart_test.yaml); run `make store-screenshots`.
@@ -29,7 +30,8 @@ void main() {
         final d = target.device;
         testWidgets('${set.name} ${shot.id} ${d.name}', (tester) async {
           if (skipIfOverflows(set, shot, d)) return;
-          await bootModules(tester, platform: PlatformType.iOS, flavor: set.flavor);
+          await bootModules(tester,
+              platform: PlatformType.iOS, flavor: set.flavor, http: ShowcaseHttpChannel());
           await shot.seed(tester);
           final capture = await captureScreen(
             tester,

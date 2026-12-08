@@ -7,6 +7,7 @@ App Store screenshots for Blokada 6 (`ios-six`) and Blokada Family
   open, and the caption keys.
 - `capture.dart`: renders one screen of the app on a Duo screen (outer or inner).
 - `frame.dart`: composes a capture with its caption into a store image.
+- `showcase.dart`: the example data the shots show.
 - `captions.dart`: reads the captions from `deps/translate/v6/Store.strings`.
 
 ## What is committed
@@ -23,6 +24,10 @@ Shots the app's layout overflows are skipped (`appOverflows` in `sets.dart`):
 Family `link` and `lock` on the outer and landscape inner screens (too short),
 and Family `home` on the landscape inner screen (its two device columns need
 1000 pt).
+
+The shots use store-only showcase data (`showcase.dart`, served by
+`ShowcaseHttpChannel`): a busier, brand-free day than the golden fixtures in
+`test/golden/`, which stay as they are.
 
 ## Add a shot
 

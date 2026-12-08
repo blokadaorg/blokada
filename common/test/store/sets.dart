@@ -21,6 +21,7 @@ import '../golden/golden_tools.dart';
 import 'capture.dart';
 import 'family_fixtures.dart';
 import 'frame.dart';
+import 'showcase.dart';
 
 /// One store screenshot: the state to seed, the screen to open and its caption keys.
 class StoreShot {
@@ -109,9 +110,11 @@ Future<void> openPath(WidgetTester t, Paths p, {Object? arguments}) async {
 /// Seeds the state every shot shares, then [extra].
 Future<void> Function(WidgetTester) _seed(Future<void> Function(WidgetTester) extra) =>
     (t) async {
-      seedDevice();
-      seedStats();
+      seedShowcaseDevice();
+      seedShowcaseStats();
       await extra(t);
+      // After the account: the request names it.
+      await seedShowcaseLists(t);
     };
 
 Future<void> _cloud(WidgetTester t) async {
@@ -151,20 +154,20 @@ final sixSet = StoreSet(
     _sixShot('pulse', _cloud, open: Paths.privacyPulse),
     _sixShot('activity', _cloud, open: Paths.activity, openWide: (t) async {
       await openPath(t, Paths.activity);
-      await _select(t, 'doubleclick.net');
+      await _select(t, 'events.appsflyer.com');
     }),
     _sixShot('plus', (t) async {
       await seedPlusAccount(t);
-      await seedPlusActive(t);
+      await seedShowcasePlusActive(t);
     }),
     _sixShot('blocklists', (t) async {
       await seedCloudAccount(t);
-      await seedBlocklists(t);
+      await seedShowcaseBlocklists(t);
       seedAppStatus(AppStatus.activatedCloud);
     }, open: Paths.advanced),
     _sixShot('devices', (t) async {
       await seedPlusAccount(t);
-      await seedVpnDevices(t);
+      await seedShowcaseVpnDevices(t);
       seedAppStatus(AppStatus.activatedPlus);
     },
         open: Paths.settingsVpnDevices,

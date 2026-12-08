@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../golden/golden_tools.dart';
 import 'capture.dart';
 import 'sets.dart';
+import 'showcase.dart';
 
 void main() {
   group('store captures', skip: goldenSkip, () {
@@ -13,7 +14,8 @@ void main() {
         for (final d in storeDevices) {
           testWidgets('$name ${shot.id} ${d.name}', (tester) async {
             if (skipIfOverflows(set, shot, d)) return;
-            await bootModules(tester, platform: PlatformType.iOS, flavor: set.flavor);
+            await bootModules(tester,
+              platform: PlatformType.iOS, flavor: set.flavor, http: ShowcaseHttpChannel());
             await shot.seed(tester);
             final img = await captureScreen(
               tester,

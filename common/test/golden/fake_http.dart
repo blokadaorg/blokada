@@ -1,12 +1,16 @@
 import 'dart:convert';
 
 import 'package:common/src/features/api/domain/api.dart';
+import 'package:flutter/foundation.dart';
 
 /// Serves canned API responses by path, so screens that fetch on open
 /// (Privacy Pulse) render real content. Timestamps are relative to now, so
 /// labels like "2 minutes ago" and the hourly buckets stay the same every run.
 class FakeHttpChannel with HttpChannel {
-  String _respond(String url, String type) {
+  /// The response body for a [type] request to [url]. Subclasses serve other
+  /// data (the store screenshots) and fall back to this for the rest.
+  @visibleForOverriding
+  String respond(String url, String type) {
     final uri = Uri.parse(url);
     final params = uri.queryParameters;
     // Family reuses one path for several methods, so its routes key on both.
@@ -54,16 +58,16 @@ class FakeHttpChannel with HttpChannel {
   }
 
   @override
-  Future<String> doGet(String url) async => _respond(url, 'GET');
+  Future<String> doGet(String url) async => respond(url, 'GET');
 
   @override
   Future<String> doRequest(String url, String? payload, String type) async =>
-      _respond(url, type);
+      respond(url, type);
 
   @override
   Future<String> doRequestWithHeaders(
           String url, String? payload, String type, Map<String?, String?> h) async =>
-      _respond(url, type);
+      respond(url, type);
 }
 
 /// The Family child devices, as `v3/device` lists them. Seeded by the Family

@@ -7,14 +7,14 @@ import 'package:common/src/features/filter/domain/filter.dart';
 import 'package:common/src/platform/account/account.dart';
 import 'package:common/src/platform/account/api.dart';
 import 'package:common/src/platform/app/channel.pg.dart';
-import 'package:common/src/platform/stats/model.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobx/mobx.dart';
 
 import '../golden/fake_http.dart';
 import '../golden/fixtures.dart';
+import 'showcase.dart';
 
-/// A parent with three child devices on the Child profile. Actors do not run
+/// A parent with four child devices on the Child profile. Actors do not run
 /// in tests, so the values FamilyActor would compute are set directly.
 Future<void> seedFamily(WidgetTester tester) async {
   await tester.runAsync(() async {
@@ -47,7 +47,7 @@ Future<void> seedFamily(WidgetTester tester) async {
   // The link sheet reuses the Child profile instead of creating one.
   Core.get<ProfileActor>().profiles = [parent, child];
 
-  final devices = familyDevicesJson.map(JsonDevice.fromJson).toList();
+  final devices = showcaseChildrenJson().map(JsonDevice.fromJson).toList();
   Core.get<DeviceActor>().devices = devices;
 
   Core.get<FamilyDevicesValue>().now = FamilyDevices([
@@ -55,7 +55,7 @@ Future<void> seedFamily(WidgetTester tester) async {
       FamilyDevice(
         device: devices[i],
         profile: child,
-        stats: _stats(const [1.0, 0.6, 0.3][i]),
+        stats: showcaseChildStats(showcaseChildren[i], i),
         thisDevice: false,
         linked: true,
       ),
@@ -68,26 +68,3 @@ Future<void> seedFamily(WidgetTester tester) async {
 
 /// The device the device routes open on.
 FamilyDevice firstFamilyDevice() => Core.get<FamilyDevicesValue>().now.entries.first;
-
-/// Hourly stats like [seedStats], scaled so each device's chart differs.
-UiStats _stats(double scale) {
-  const allowed = [3, 1, 0, 0, 0, 0, 1, 4, 6, 5, 4, 3, 5, 6, 4, 3, 5, 6, 7, 5, 4, 3, 2, 3];
-  const blocked = [1, 0, 0, 0, 0, 0, 0, 2, 3, 2, 1, 1, 2, 3, 2, 1, 2, 3, 4, 3, 2, 1, 1, 2];
-  int s(int v) => (v * 10 * scale).round();
-  return UiStats(
-    totalAllowed: s(184),
-    totalBlocked: s(41),
-    allowedHistogram: allowed.map(s).toList(),
-    blockedHistogram: blocked.map(s).toList(),
-    toplist: [
-      UiToplistEntry(null, 'doubleclick.net', true, s(14)),
-      UiToplistEntry(null, 'google-analytics.com', true, s(9)),
-      UiToplistEntry(null, 'apple.com', false, s(22)),
-      UiToplistEntry(null, 'gstatic.com', false, s(17)),
-    ],
-    avgDayTotal: s(12),
-    avgDayAllowed: s(9),
-    avgDayBlocked: s(4),
-    latestTimestamp: DateTime(2026, 10, 14, 15).millisecondsSinceEpoch,
-  );
-}
