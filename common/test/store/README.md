@@ -29,17 +29,12 @@ in `sets.dart`): the app's layout overflows the 678 pt screen.
 ## Goldens
 
 Goldens are compared on Linux only and must be generated on x64 Linux, CI's
-architecture: arm64 renders differ by a few pixels. Either run the tests in an
-x64 container with the Flutter version from `common/.fvmrc`, from the repo
-root:
-
-```bash
-docker run --rm --platform linux/amd64 -v "$PWD":/repo -w /repo/common <flutter-image> \
-  sh -c 'flutter pub get && flutter test test/store/capture_test.dart --update-goldens'
-```
-
+architecture: arm64 renders differ by a few pixels. No official image for the
+Flutter version in `common/.fvmrc` (3.44.6) is published: run an x64 Flutter
+image (`docker run --platform linux/amd64`) and check out that Flutter version
+inside it, then `flutter test test/store/capture_test.dart --update-goldens`,
 or push without the new golden and commit the test image from the failed CI
-run's `golden-failures-*` artifact.
+run's `golden-failures-*` artifact (it includes store failures).
 
 ## Render the store images
 

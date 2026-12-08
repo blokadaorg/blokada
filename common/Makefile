@@ -28,7 +28,8 @@ clean:
 # The tests are tagged `store` and skipped by default (dart_test.yaml).
 STORE_OUT ?= build/store_screenshots
 store-screenshots:
-	rm -rf $(STORE_OUT)
+	@test -n "$(STORE_OUT)" || { echo "STORE_OUT must not be empty" >&2; exit 1; }
+	@case "$(STORE_OUT)" in build/*) rm -rf "$(STORE_OUT)" ;; *) echo "STORE_OUT=$(STORE_OUT) is outside build/; not deleting it, make sure it is empty" >&2 ;; esac
 	STORE_OUT=$(STORE_OUT) $(FLUTTER) test --no-pub --run-skipped --tags store test/store/store_frames_test.dart
 
 

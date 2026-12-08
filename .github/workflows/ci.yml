@@ -223,7 +223,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: golden-failures-${{ github.run_id }}
-          path: common/test/golden/failures/
+          path: |
+            common/test/golden/failures/
+            common/test/store/failures/
           if-no-files-found: ignore
 
   ios_build:

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'captions.dart';
+import 'sets.dart';
 
 void main() {
   group('parseStrings', () {
@@ -28,8 +29,16 @@ void main() {
   });
 
   group('Captions', () {
-    test('loads en-US captions', () {
-      expect(Captions.load('en-US').get('store six home title'), 'Blocks ads in apps and games');
+    test('resolves every caption key of both sets in en-US', () {
+      final captions = Captions.load('en-US');
+      for (final set in [sixSet, familySet]) {
+        for (final shot in set.shots) {
+          expect(captions.get(shot.titleKey), isNotEmpty, reason: shot.titleKey);
+          if (shot.subtitleKey != null) {
+            expect(captions.get(shot.subtitleKey!), isNotEmpty, reason: shot.subtitleKey);
+          }
+        }
+      }
     });
 
     test('throws on an unknown key', () {

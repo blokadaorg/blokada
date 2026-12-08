@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -142,8 +143,9 @@ const _barText = TextStyle(
   color: Colors.white,
 );
 
+const _signal = Icon(CupertinoIcons.antenna_radiowaves_left_right, color: Colors.white, size: 18);
 const _wifi = Icon(Icons.wifi, color: Colors.white, size: 20);
-const _battery = Icon(Icons.battery_full, color: Colors.white, size: 22);
+const _battery = Icon(CupertinoIcons.battery_full, color: Colors.white, size: 24);
 
 /// The system status bar, drawn where [device] really puts it. Place it in a
 /// [Stack] the size of the device screen, in points.
@@ -175,6 +177,8 @@ class StoreStatusBar extends StatelessWidget {
               const SizedBox(height: 18),
               const Text('9:41', style: _barText),
               const SizedBox(height: 8),
+              _signal,
+              const SizedBox(height: 6),
               _wifi,
               const SizedBox(height: 6),
               _battery,
@@ -190,6 +194,8 @@ class StoreStatusBar extends StatelessWidget {
             children: [
               Text('9:41', style: _barText),
               SizedBox(width: 8),
+              _signal,
+              SizedBox(width: 4),
               _wifi,
               SizedBox(width: 6),
               _battery,

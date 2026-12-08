@@ -16,9 +16,11 @@ import 'sets.dart';
 /// Renders the App Store screenshots into `$STORE_OUT/<app>/en-US/`. Skipped by default
 /// (see dart_test.yaml); run `make store-screenshots`.
 void main() {
-  final out = Platform.environment['STORE_OUT'] ?? 'build/store_screenshots';
+  final outEnv = Platform.environment['STORE_OUT'];
+  final out = (outEnv == null || outEnv.isEmpty) ? 'build/store_screenshots' : outEnv;
+  const locale = 'en-US';
   // Lazy, so a default run that skips the tag never reads the translate repo.
-  late final captions = Captions.load('en-US');
+  late final captions = Captions.load(locale);
 
   for (final set in [sixSet, familySet]) {
     for (final (i, shot) in set.shots.indexed) {
@@ -37,19 +39,23 @@ void main() {
             open: shot.open,
             dpr: 3,
           );
-          final file = File('$out/${set.app}/en-US/${nn}_${shot.id}_${d.name}.png');
-          await renderStoreFrame(
-            tester,
-            StoreFrame(
-              theme: set.theme,
-              target: target,
-              capture: capture,
-              title: captions.get(shot.titleKey),
-              subtitle: shot.subtitleKey == null ? null : captions.get(shot.subtitleKey!),
-            ),
-            target.pixels,
-            file,
-          );
+          final file = File('$out/${set.app}/$locale/${nn}_${shot.id}_${d.name}.png');
+          try {
+            await renderStoreFrame(
+              tester,
+              StoreFrame(
+                theme: set.theme,
+                target: target,
+                capture: capture,
+                title: captions.get(shot.titleKey),
+                subtitle: shot.subtitleKey == null ? null : captions.get(shot.subtitleKey!),
+              ),
+              target.pixels,
+              file,
+            );
+          } finally {
+            capture.dispose();
+          }
 
           expect(file.existsSync(), isTrue);
           final decoded = await tester.runAsync(() async {
