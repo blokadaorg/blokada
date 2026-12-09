@@ -2,6 +2,7 @@
 """Local tests for pod/server.py, the emu log client and the workbench lookup, with fakes."""
 import http.client
 import os
+import shutil
 import socket
 import stat
 import subprocess
@@ -181,7 +182,8 @@ echo "$*" >>"$CALLS"
 case "$1 $2 $3" in
   "container clusters list")
     st="$(head -n 1 "$STATES")"
-    [ "$(wc -l <"$STATES")" -le 1 ] || sed -i 1d "$STATES"
+    # Not sed -i, whose syntax differs between GNU and BSD sed.
+    [ "$(wc -l <"$STATES")" -le 1 ] || { tail -n +2 "$STATES" >"$STATES.next" && mv "$STATES.next" "$STATES"; }
     [ "$st" = none ] || printf '%s\\teurope-west1\\n' "$st" ;;
   "container clusters describe") echo gke-x.gke.goog ;;
   "container clusters create-auto") [ ! -e "$CREATE_FAILS" ] ;;
@@ -193,6 +195,7 @@ esac
 class TestCluster(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         bindir = os.path.join(self.tmp, "bin")
         os.mkdir(bindir)
         write(os.path.join(bindir, "gcloud"), FAKE_CLUSTER_GCLOUD)
@@ -207,7 +210,10 @@ class TestCluster(unittest.TestCase):
         write(self.env["STATES"], "\n".join(states) + "\n", 0o644)
         r = subprocess.run(["bash", "-c", f'source "{EMU}"; {script}'],
                            env=self.env, capture_output=True, text=True, timeout=30)
-        calls = open(self.calls).read() if os.path.exists(self.calls) else ""
+        calls = ""
+        if os.path.exists(self.calls):
+            with open(self.calls) as f:
+                calls = f.read()
         return r.returncode, r.stdout, r.stderr, calls
 
     def test_existing_cluster_is_used(self):

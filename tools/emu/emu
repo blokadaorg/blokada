@@ -125,6 +125,8 @@ ensure_cluster() {
   done
 }
 
+# Same shape as the staging run tooling creates: firewall rules name the pod
+# range, and the DNS endpoint is the only way the session reaches the cluster.
 create_cluster() {
   gcloud container clusters create-auto "$CLUSTER" --location "$REGION" \
     --network "$NETWORK" --subnetwork "$NETWORK" --cluster-ipv4-cidr "$POD_CIDR" \
@@ -229,6 +231,8 @@ up_cleanup() {
   [ $rc -eq 0 ] || { log "up failed, cleaning up"; cmd_down || true; }
 }
 
+# Reserves a device and starts the pod that relays ADB to it. Everything that
+# can wait minutes (cluster, image) comes before the reservation, which bills.
 cmd_up() {
   local version=36 ttl=1800 secs body expire remaining image state sj
   while [ $# -gt 0 ]; do
@@ -252,6 +256,9 @@ cmd_up() {
   ensure_cluster
   ensure_k8s_base
   mark_used
+  # Idle cleanup may have read the namespace just before mark_used and be deleting it.
+  [ "$(current_endpoint)" = "$ENDPOINT" ] || die "the workbench is being deleted, run emu up again"
+  image="$(ensure_image)"
 
   log "reserving $MODEL / Android $version for ${secs}s"
   body="$(printf '{"androidDevice":{"androidModelId":"%s","androidVersionId":"%s"},"ttl":"%ss","clientInfo":{"client":"skills/cloud/developer-device-platform-basics"}}' \
@@ -279,7 +286,6 @@ print(max(60, int((e - datetime.datetime.now(datetime.timezone.utc)).total_secon
 EOF
 )"
 
-  image="$(ensure_image)"
   log "starting device pod $NAME"
   kc apply -f - <<EOF
 apiVersion: v1
@@ -394,6 +400,8 @@ cmd_status() {
   printf 'session=%s\n%s\n' "$ID" "$HTTP_BODY"
 }
 
+# Releases everything up made, and keeps the state when a step fails so that
+# a later down can retry; up_cleanup also calls it after a failed up.
 cmd_down() {
   if [ -z "$SESSION" ]; then
     [ -f "$STATE" ] || { log "no session"; return 0; }
