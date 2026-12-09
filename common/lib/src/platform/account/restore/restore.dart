@@ -12,6 +12,8 @@ mixin AccountRestoreChannel {
   Future<void> doClearRestoreKey();
 }
 
+/// The real Credential Manager behind the Pigeon channel. Only the production
+/// Android app uses it, since only there can a restore key exist.
 class PlatformAccountRestoreChannel with AccountRestoreChannel {
   late final _platform = AccountRestoreOps();
 
@@ -113,9 +115,15 @@ class AccountRestoreKey with Logging, Actor {
 
   /// Removes a key whose account could not be restored, waiting for it so a
   /// new account created right after cannot be overwritten by a late clear.
+  /// The wait is bounded like [read]: startup must not hang on a stuck
+  /// provider, and any later write still queues behind this clear.
   Future<void> clear(Marker m) async {
     _enqueue("clear", m, () => _channel.doClearRestoreKey());
-    await _queue;
+    try {
+      await _queue.timeout(readTimeout);
+    } on TimeoutException {
+      log(m).w("restore key clear still pending, continuing startup");
+    }
   }
 
   void _enqueue(String name, Marker m, Future<void> Function() op) {

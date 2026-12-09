@@ -90,6 +90,10 @@ object AccountRestoreBinding : AccountRestoreOps {
             val result = try {
                 // Launch writes on every start; one file read keeps that cheap.
                 if (readMarker() != accountId) {
+                    // The old key is about to go, so the marker must not keep
+                    // naming it: if the create below fails, a later switch back
+                    // to that account would otherwise skip writing its key.
+                    deleteMarker()
                     // Replace, never stack: only the latest account may come back.
                     // Best effort, a failed clear must not stop the new key.
                     try {

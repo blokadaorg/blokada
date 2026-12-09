@@ -54,6 +54,7 @@ Rule: A paywall restore runs checkout only when the restored Adapty profile has 
 Scope: Paywall restore handling.
 Non-rules: This is not a restore failure; the "restore failed" modal is for errors from the store, and it closes the paywall. Lapsed access levels do not prove this store account bought before: the profile is tied to the Blokada account, so expired and never-bought share one message.
 Verification: Restore on a store account with no purchase; check the dialog shows and the paywall stays open.
+
 ### Rule: A new Android phone comes back on the old account
 Applies to: shared (Android only)
 Intent: Moving phones must not land a paying user on a new account and the paywall.

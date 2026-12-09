@@ -5,6 +5,9 @@ import 'package:common/src/platform/account/restore/restore.dart';
 
 part 'actor.dart';
 
+/// Wires the actors that follow AccountStore: the legacy AccountId sync and
+/// the Android restore key. Registered right after AccountStore so their
+/// listeners are in place before startup loads or creates the account.
 class AccountModule with Module {
   @override
   onCreateModule() async {
