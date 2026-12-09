@@ -14,7 +14,6 @@ import 'package:common/src/platform/app/app.dart';
 import 'package:common/src/platform/app/start/start.dart';
 import 'package:flutter/material.dart';
 import 'package:mobx/mobx.dart' as mobx;
-import 'package:relative_scale/relative_scale.dart';
 
 /// The Home power button. What it shows and what a tap does come from
 /// [powerButtonState]; the widget only draws and animates that state.
@@ -33,6 +32,13 @@ class PowerButton extends StatefulWidget {
 
 /// Size of the compact power button relative to the regular one.
 const _compactScale = 0.7;
+
+/// Diameter of the regular power button for a screen [height] tall: full size
+/// on phones 800 pt or taller, shrinking linearly to 140 pt at 680 pt and
+/// below, so short screens (iPhone SE, a folded iPhone Duo) keep the button in
+/// proportion with the text and cards around it.
+double powerButtonSize(double height) =>
+    (140 + (height - 680) / 3).clamp(140.0, 180.0).roundToDouble();
 
 class _PowerButtonState extends State<PowerButton> with TickerProviderStateMixin, Logging {
   late final _app = Core.get<AppStore>();
@@ -306,8 +312,9 @@ class _PowerButtonState extends State<PowerButton> with TickerProviderStateMixin
     final pauseSecondsLeft = state.pauseSecondsLeft;
     _reduceMotion = Motion.reduced(context);
 
-    return RelativeBuilder(builder: (context, height, width, sy, sx) {
-      final buttonSize = math.min(sy(140), 180.0) * (widget.compact ? _compactScale : 1.0);
+    return Builder(builder: (context) {
+      final buttonSize = powerButtonSize(MediaQuery.sizeOf(context).height) *
+          (widget.compact ? _compactScale : 1.0);
       return Stack(
         children: [
           SizedBox(
