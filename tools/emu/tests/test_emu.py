@@ -199,7 +199,9 @@ class TestCluster(unittest.TestCase):
         bindir = os.path.join(self.tmp, "bin")
         os.mkdir(bindir)
         write(os.path.join(bindir, "gcloud"), FAKE_CLUSTER_GCLOUD)
-        write(os.path.join(bindir, "kubectl"), '#!/bin/bash\necho "kubectl $*" >>"$CALLS"\n')
+        # kubectl only records, and prints a cleanup claim when REAPING is set.
+        write(os.path.join(bindir, "kubectl"),
+              '#!/bin/bash\necho "kubectl $*" >>"$CALLS"\n[[ "$*" != *" get namespace "* ]] || printf %s "${REAPING:-}"\n')
         self.calls = os.path.join(self.tmp, "calls")
         self.env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"],
                         CALLS=self.calls, STATES=os.path.join(self.tmp, "states"),
@@ -208,7 +210,7 @@ class TestCluster(unittest.TestCase):
 
     def bash(self, states, script):
         write(self.env["STATES"], "\n".join(states) + "\n", 0o644)
-        r = subprocess.run(["bash", "-c", f'source "{EMU}"; {script}'],
+        r = subprocess.run(["bash", "-c", f'source "{EMU}"; PROJECT=p; {script}'],
                            env=self.env, capture_output=True, text=True, timeout=30)
         calls = ""
         if os.path.exists(self.calls):
@@ -227,7 +229,7 @@ class TestCluster(unittest.TestCase):
         create = [c for c in calls.splitlines() if "create-auto" in c]
         self.assertEqual(create, ["container clusters create-auto workbench --location europe-west1 "
                                   "--network staging-runs --subnetwork staging-runs --cluster-ipv4-cidr 10.89.0.0/17 "
-                                  "--release-channel regular --enable-dns-access --no-enable-ip-access --async"])
+                                  "--release-channel regular --enable-dns-access --no-enable-ip-access --async --project p"])
 
     def test_waits_out_a_delete_then_creates(self):
         rc, _, _, calls = self.bash(["STOPPING", "none", "RUNNING"], "ensure_cluster")
@@ -247,7 +249,7 @@ class TestCluster(unittest.TestCase):
 
     def down(self, states, endpoint):
         write(os.path.join(self.tmp, "session"),
-              f"PROJECT=p\nENDPOINT={endpoint}\nSESSION=\nID=x\nNAME=emu-x\n", 0o644)
+              f"PROJECT=saved\nENDPOINT={endpoint}\nSESSION=\nID=x\nNAME=emu-x\n", 0o644)
         # No device session, so only the pod part of down runs.
         return self.bash(states, "SESSION=s; load_state; SESSION=s; "
                                  "dds() { :; }; gcs_rm_prefix() { :; }; cmd_down")
@@ -257,6 +259,15 @@ class TestCluster(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertIn("delete pod,service emu-x", calls)
         self.assertIn("annotate namespace emu last-used=", calls)
+        gcloud = [c for c in calls.splitlines() if c.startswith("container ")]
+        self.assertTrue(gcloud and all(c.endswith("--project saved") for c in gcloud), gcloud)
+
+    def test_cleanup_claim_is_seen(self):
+        self.env["REAPING"] = str(int(time.time()) - 30)
+        self.assertEqual(self.bash(["RUNNING"], "reaping")[0], 0)
+        for at in ("", str(int(time.time()) - 900)):
+            self.env["REAPING"] = at
+            self.assertNotEqual(self.bash(["RUNNING"], "reaping")[0], 0)
 
     def test_down_skips_a_deleted_or_recreated_cluster(self):
         for states, endpoint in ((["none"], "gke-x.gke.goog"), (["RUNNING"], "gke-old.gke.goog")):

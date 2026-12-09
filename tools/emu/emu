@@ -78,13 +78,15 @@ kc() {
   KUBECONFIG=/dev/null kubectl --server "https://$ENDPOINT" --token "$TOKEN" "$@"
 }
 
+# The cluster calls name the project, since down runs on the one saved at up
+# even if the active gcloud project changed meanwhile.
 cluster_state() { # "<status> <location>" of the workbench, nothing when it does not exist
-  gcloud container clusters list --filter="name=$CLUSTER" --format='value(status,location)'
+  gcloud container clusters list --filter="name=$CLUSTER" --format='value(status,location)' --project "$PROJECT"
 }
 
 describe_endpoint() { # describe_endpoint <location>
   gcloud container clusters describe "$CLUSTER" --location "$1" \
-    --format='value(controlPlaneEndpointsConfig.dnsEndpointConfig.endpoint)'
+    --format='value(controlPlaneEndpointsConfig.dnsEndpointConfig.endpoint)' --project "$PROJECT"
 }
 
 # Prints the endpoint of the live workbench, nothing while it is absent, still
@@ -130,12 +132,21 @@ ensure_cluster() {
 create_cluster() {
   gcloud container clusters create-auto "$CLUSTER" --location "$REGION" \
     --network "$NETWORK" --subnetwork "$NETWORK" --cluster-ipv4-cidr "$POD_CIDR" \
-    --release-channel regular --enable-dns-access --no-enable-ip-access --async
+    --release-channel regular --enable-dns-access --no-enable-ip-access --async --project "$PROJECT"
 }
 
 # The idle cleanup keeps the workbench for an hour after the last use it sees here.
 mark_used() {
   kc annotate namespace "$NS" "last-used=$(date +%s)" --overwrite >/dev/null
+}
+
+# True when the idle cleanup claimed the namespace for a delete within the last
+# 10 minutes. A claim made before mark_used fails on the cleanup's side, so one
+# found after it means the delete goes ahead.
+reaping() {
+  local at
+  at="$(kc get namespace "$NS" -o 'jsonpath={.metadata.annotations.reaping}')" || return 1
+  [ -n "$at" ] && [ $(($(date +%s) - at)) -lt 600 ]
 }
 
 save_state() {
@@ -256,7 +267,7 @@ cmd_up() {
   ensure_cluster
   ensure_k8s_base
   mark_used
-  # Idle cleanup may have read the namespace just before mark_used and be deleting it.
+  ! reaping || die "the workbench is being deleted, run emu up again"
   [ "$(current_endpoint)" = "$ENDPOINT" ] || die "the workbench is being deleted, run emu up again"
   image="$(ensure_image)"
 
