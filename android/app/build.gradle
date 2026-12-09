@@ -199,6 +199,10 @@ dependencies {
     // Hopefully normal date api?
     implementation 'net.danlew:android.joda:2.15.1'
 
+    // Restore Credentials: brings the account back on a new device
+    implementation 'androidx.credentials:credentials:1.6.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.6.0'
+
     // Biometric api to protect account id
     implementation "androidx.biometric:biometric-ktx:1.4.0-alpha02"
 

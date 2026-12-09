@@ -27,6 +27,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import binding.AppBinding
 import binding.CommandBinding
 import binding.CommonBinding
+import binding.AccountRestoreBinding
 import binding.CoreBinding
 import binding.PaymentBinding
 import binding.PermBinding
@@ -70,6 +71,7 @@ class MainApplication : Application(), ViewModelStoreOwner {
     private lateinit var stage: StageBinding
     private lateinit var env: CommonBinding
     private lateinit var tracer: CoreBinding
+    private lateinit var accountRestore: AccountRestoreBinding
     private lateinit var app: AppBinding
     private lateinit var common: CommonBinding
     private lateinit var perm: PermBinding
@@ -100,6 +102,7 @@ class MainApplication : Application(), ViewModelStoreOwner {
         env = CommonBinding
         common = CommonBinding
         tracer = CoreBinding
+        accountRestore = AccountRestoreBinding
         perm = PermBinding
         plus = PlusBinding
         payment = PaymentBinding

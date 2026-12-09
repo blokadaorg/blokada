@@ -13,6 +13,7 @@ import '../../../util/cooldown.dart';
 import '../../stage/channel.pg.dart';
 import '../../stage/stage.dart';
 import '../account.dart';
+import '../restore/restore.dart';
 
 part 'refresh.g.dart';
 
@@ -160,7 +161,9 @@ abstract class AccountRefreshStoreBase with Store, Logging, Actor, Cooldown, Emi
 
     return await log(m).trace("init", (m) async {
       final cachedAccount = await _resolveCachedAccount(m);
-      bool shouldCreateAccount = cachedAccount == null;
+      // Nothing stored: a fresh install, or a new device that Auto Backup did
+      // not cover. A restore key from the old device beats a new account.
+      bool shouldCreateAccount = cachedAccount == null && !await _restoreFromKey(m);
 
       if (!shouldCreateAccount) {
         try {
@@ -191,10 +194,37 @@ abstract class AccountRefreshStoreBase with Store, Logging, Actor, Cooldown, Emi
         await syncAccount(_account.account ?? cachedAccount, m);
       }
 
+      if (Core.act.isAndroid) await Core.get<AccountRestoreKey>().sync(m);
+
       lastRefresh = DateTime.now();
       _initSuccessful = true;
       if (!_initDone.isCompleted) _initDone.complete();
     });
+  }
+
+  /// Loads the account an Android restore key points to, so a user on a new
+  /// phone lands on their old account rather than a new one and the paywall.
+  /// Returns false when there is no usable key. A key whose account is gone or
+  /// belongs to the other flavor is removed. Any other error (no network) is
+  /// rethrown, and startup retries as it would for a failed account creation.
+  Future<bool> _restoreFromKey(Marker m) async {
+    if (!Core.act.isAndroid) return false;
+    final restoreKey = Core.get<AccountRestoreKey>();
+    final id = await restoreKey.read(m);
+    if (id == null) return false;
+
+    try {
+      await _account.restoreFromKey(id, m);
+      log(m).i("restored account from restore key");
+      return true;
+    } on HttpCodeException catch (e) {
+      if (!_shouldReplaceCachedAccount(e)) rethrow;
+      log(m).w("restore key account is gone, creating a new one: $e");
+    } on InvalidAccountId {
+      log(m).w("restore key account is not for this app, creating a new one");
+    }
+    await restoreKey.clear(m);
+    return false;
   }
 
   bool _shouldReplaceCachedAccount(HttpCodeException error) {
