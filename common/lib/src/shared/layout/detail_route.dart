@@ -14,6 +14,7 @@ import 'package:common/src/features/stats/ui/stats_detail_section.dart';
 import 'package:common/src/features/stats/ui/stats_filter_chips.dart';
 import 'package:common/src/features/stats/ui/stats_section.dart';
 import 'package:common/src/features/support/ui/support_section.dart';
+import 'package:common/src/features/toast/domain/toast.dart';
 import 'package:common/src/shared/automation/ids.dart';
 import 'package:common/src/shared/navigation.dart';
 import 'package:common/src/shared/ui/dialog.dart';
@@ -88,6 +89,7 @@ class DetailRoute {
 class DetailRoutes with Logging {
   late final _custom = Core.get<CustomlistActor>();
   late final _bypass = Core.get<BypassAddDialog>();
+  late final _toast = Core.get<ToastActor>();
 
   late final Map<Paths, DetailRoute> _routes = Map.fromEntries(<DetailRoute>[
     DetailRoute(
@@ -227,7 +229,15 @@ class DetailRoutes with Logging {
           onTap: () {
             showAddExceptionDialog(context, onConfirm: (entry, blocked) {
               final input = parseExceptionInput(entry);
-              if (input == null) return;
+              if (input == null) {
+                // Something typed that holds no domain, like "https://":
+                // say so rather than drop it silently. Empty stays silent.
+                final typed = entry.trim();
+                if (typed.isNotEmpty && typed != "*.") {
+                  _toast.showError("toast save failed".i18n);
+                }
+                return;
+              }
 
               log(Markers.userTap).trace("addCustom", (m) async {
                 await _custom.addOrRemove(input.domain, input.wildcard, m, gotBlocked: !blocked);
