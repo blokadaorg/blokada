@@ -327,6 +327,12 @@ void showAddExceptionDialog(
                   child: Material(
                     child: TextField(
                       controller: _ctrl,
+                      // A domain, not prose: no capital first letter or
+                      // autocorrected words for the API to reject.
+                      keyboardType: TextInputType.url,
+                      textCapitalization: TextCapitalization.none,
+                      autocorrect: false,
+                      enableSuggestions: false,
                       decoration: InputDecoration(
                         filled: true,
                         fillColor: context.theme.bgColor,

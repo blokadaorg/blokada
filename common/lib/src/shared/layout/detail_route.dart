@@ -2,6 +2,7 @@ import 'package:common/src/app_variants/family/module/family/family.dart';
 import 'package:common/src/app_variants/family/widget/filters_section.dart';
 import 'package:common/src/core/core.dart';
 import 'package:common/src/features/customlist/domain/customlist.dart';
+import 'package:common/src/features/customlist/domain/exception_input.dart';
 import 'package:common/src/features/journal/domain/journal.dart';
 import 'package:common/src/features/plus/ui/vpn_bypass_dialog.dart';
 import 'package:common/src/features/plus/ui/vpn_bypass_section.dart';
@@ -225,15 +226,11 @@ class DetailRoutes with Logging {
         child: NavBarButton(
           onTap: () {
             showAddExceptionDialog(context, onConfirm: (entry, blocked) {
-              final trimmed = entry.trim();
-              if (trimmed.isEmpty) return;
-
-              final isWildcard = trimmed.startsWith("*.");
-              final domain = isWildcard ? trimmed.substring(2) : trimmed;
-              if (domain.isEmpty) return;
+              final input = parseExceptionInput(entry);
+              if (input == null) return;
 
               log(Markers.userTap).trace("addCustom", (m) async {
-                await _custom.addOrRemove(domain, isWildcard, m, gotBlocked: !blocked);
+                await _custom.addOrRemove(input.domain, input.wildcard, m, gotBlocked: !blocked);
               });
             });
           },
