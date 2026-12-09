@@ -10,6 +10,13 @@ NS=emu
 SA=device
 REGION=europe-west1
 MODEL=MediumPhone.arm
+# The workbench is deleted when idle and created again on demand, with the same
+# shape the staging run tooling creates: its network, and a fixed pod range
+# that firewall rules name.
+CLUSTER=workbench
+NETWORK=staging-runs
+POD_CIDR=10.89.0.0/17
+CLUSTER_POLL="${EMU_CLUSTER_POLL:-20}"
 # Go's HTTP/2 client does not work through the session egress proxy.
 export GODEBUG="${GODEBUG:+$GODEBUG,}http2client=0"
 
@@ -71,15 +78,62 @@ kc() {
   KUBECONFIG=/dev/null kubectl --server "https://$ENDPOINT" --token "$TOKEN" "$@"
 }
 
-find_endpoint() {
-  local row name loc
-  row="$(gcloud container clusters list --filter=name=workbench \
-    --format='value(name,location)')"
-  [ -n "$row" ] || die "no workbench cluster in project $PROJECT"
-  read -r name loc <<<"$row"
-  ENDPOINT="$(gcloud container clusters describe "$name" --location "$loc" \
-    --format='value(controlPlaneEndpointsConfig.dnsEndpointConfig.endpoint)')"
-  [ -n "$ENDPOINT" ] || die "workbench has no DNS endpoint"
+cluster_state() { # "<status> <location>" of the workbench, nothing when it does not exist
+  gcloud container clusters list --filter="name=$CLUSTER" --format='value(status,location)'
+}
+
+describe_endpoint() { # describe_endpoint <location>
+  gcloud container clusters describe "$CLUSTER" --location "$1" \
+    --format='value(controlPlaneEndpointsConfig.dnsEndpointConfig.endpoint)'
+}
+
+# Prints the endpoint of the live workbench, nothing while it is absent, still
+# being created, or being deleted.
+current_endpoint() {
+  local row status loc
+  row="$(cluster_state)" || return 1
+  read -r status loc <<<"$row"
+  case "${status:-}" in
+    RUNNING | RECONCILING | DEGRADED) describe_endpoint "$loc" ;;
+  esac
+}
+
+# Sets ENDPOINT, creating the workbench first when it is missing and waiting
+# until it runs (5 to 10 minutes after a create).
+ensure_cluster() {
+  local row status loc deadline=$((SECONDS + 1800))
+  while :; do
+    row="$(cluster_state)" || return 1
+    status="" loc=""
+    read -r status loc <<<"$row"
+    case "$status" in
+      RUNNING | RECONCILING | DEGRADED)
+        ENDPOINT="$(describe_endpoint "$loc")"
+        [ -n "$ENDPOINT" ] || die "workbench has no DNS endpoint"
+        return 0
+        ;;
+      "")
+        log "creating the workbench cluster (5 to 10 minutes)"
+        # A concurrent up may have created it first; the next poll picks that one up.
+        create_cluster >&2 || [ -n "$(cluster_state)" ] || die "workbench create failed"
+        ;;
+      ERROR) die "workbench is in state ERROR, delete it: gcloud container clusters delete $CLUSTER --location $loc" ;;
+      *) log "waiting for the workbench ($status)" ;;
+    esac
+    [ $SECONDS -lt $deadline ] || die "workbench not ready after 30 minutes (${status:-missing})"
+    sleep "$CLUSTER_POLL"
+  done
+}
+
+create_cluster() {
+  gcloud container clusters create-auto "$CLUSTER" --location "$REGION" \
+    --network "$NETWORK" --subnetwork "$NETWORK" --cluster-ipv4-cidr "$POD_CIDR" \
+    --release-channel regular --enable-dns-access --no-enable-ip-access --async
+}
+
+# The idle cleanup keeps the workbench for an hour after the last use it sees here.
+mark_used() {
+  kc annotate namespace "$NS" "last-used=$(date +%s)" --overwrite >/dev/null
 }
 
 save_state() {
@@ -194,7 +248,10 @@ cmd_up() {
   trap up_cleanup EXIT
   secs="$(parse_ttl "$ttl")"
   load_project
-  find_endpoint
+  # Before the reservation, since a device bills while the cluster is created.
+  ensure_cluster
+  ensure_k8s_base
+  mark_used
 
   log "reserving $MODEL / Android $version for ${secs}s"
   body="$(printf '{"androidDevice":{"androidModelId":"%s","androidVersionId":"%s"},"ttl":"%ss","clientInfo":{"client":"skills/cloud/developer-device-platform-basics"}}' \
@@ -223,7 +280,6 @@ EOF
 )"
 
   image="$(ensure_image)"
-  ensure_k8s_base
   log "starting device pod $NAME"
   kc apply -f - <<EOF
 apiVersion: v1
@@ -344,15 +400,21 @@ cmd_down() {
     load_state
   fi
   [ -n "$SESSION" ] || { rm -f "$STATE"; log "released"; return 0; }
-  local failed=0
+  local failed=0 current
   if ! dds POST "https://devicestreaming.googleapis.com/v1/$SESSION:cancel" >/dev/null; then
     case "$(dds GET "https://devicestreaming.googleapis.com/v1/$SESSION" | jget "d.get('state','')" || true)" in
       FINISHED | EXPIRED | CANCELLED) ;;
       *) log "cancel failed"; failed=1 ;;
     esac
   fi
-  if [ -n "$NAME" ]; then
-    kc delete pod,service "$NAME" -n "$NS" --ignore-not-found --wait=false >&2 || { log "pod delete failed"; failed=1; }
+  # A workbench deleted or recreated since up took the pod with it.
+  if [ -n "$NAME" ] && [ -n "$ENDPOINT" ]; then
+    if ! current="$(current_endpoint)"; then
+      log "workbench lookup failed"; failed=1
+    elif [ "$current" = "$ENDPOINT" ]; then
+      kc delete pod,service "$NAME" -n "$NS" --ignore-not-found --wait=false >&2 || { log "pod delete failed"; failed=1; }
+      mark_used || log "could not mark the workbench used"
+    fi
   fi
   if [ -n "$ID" ]; then
     gcs_rm_prefix "emu/$ID/" || log "bucket cleanup failed, objects expire in 7 days"
