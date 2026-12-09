@@ -225,11 +225,12 @@ class CoreBinding: CoreOps {
         } else if (isBackup) {
             // Keychain is the main copy: iCloud reads return nothing when iCloud is off for the app.
             let saved = self.keychain.set(value, forKey: key, withAccess: .accessibleAfterFirstUnlock)
-            self.iCloud.set(value, forKey: key)
-            self.iCloud.synchronize()
             if !saved {
+                // Skip iCloud too, so a failed save can't leave a new account there.
                 return completion(.failure(CommonError.unknownError))
             }
+            self.iCloud.set(value, forKey: key)
+            self.iCloud.synchronize()
             completion(.success(()))
         } else if (isSecure) {
             self.keychain.set(value, forKey: key, withAccess: .accessibleAfterFirstUnlock)
