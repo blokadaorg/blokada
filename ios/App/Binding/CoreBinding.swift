@@ -20,9 +20,8 @@ extension URL: Identifiable {
     }
 }
 
-// TODO: currently if asked for secure AND backup store, we will use the
-// iCloud backup store which does not do any encryption. Account ID is store
-// there, keypair is stored as secure and non backup.
+// Backup values (the account) go to the Keychain as the main copy and to
+// unencrypted iCloud key-value storage for reinstalls. The keypair is secure only.
 
 
 class CoreBinding: CoreOps {
@@ -224,6 +223,12 @@ class CoreBinding: CoreOps {
             saveAppStatusForBlockaweb(value)
             completion(.success(()))
         } else if (isBackup) {
+            // Keychain is the main copy: iCloud reads return nothing when iCloud is off for the app.
+            let saved = self.keychain.set(value, forKey: key, withAccess: .accessibleAfterFirstUnlock)
+            if !saved {
+                // Skip iCloud too, so a failed save can't leave a new account there.
+                return completion(.failure(CommonError.unknownError))
+            }
             self.iCloud.set(value, forKey: key)
             self.iCloud.synchronize()
             completion(.success(()))
@@ -244,9 +249,13 @@ class CoreBinding: CoreOps {
             }
             completion(.success(it))
         } else if (isBackup) {
+            if let it = self.keychain.get(key) {
+                return completion(.success(it))
+            }
             guard let it = self.iCloud.string(forKey: key) else {
                 return completion(.failure(CommonError.emptyResult))
             }
+            self.keychain.set(it, forKey: key, withAccess: .accessibleAfterFirstUnlock)
             completion(.success(it))
         } else if (isSecure) {
             guard let it = self.keychain.get(key) else {
@@ -264,6 +273,7 @@ class CoreBinding: CoreOps {
     func doDelete(key: String, isSecure: Bool, isBackup: Bool,
                   completion: @escaping (Result<Void, Error>) -> Void) {
         if (isBackup) {
+            self.keychain.delete(key)
             self.iCloud.removeObject(forKey: key)
             completion(.success(()))
         } else if (isSecure) {
