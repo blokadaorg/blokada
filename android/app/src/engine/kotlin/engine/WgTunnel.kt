@@ -93,10 +93,12 @@ object WgTunnel {
 
         val tunnel = wgManager.create("Blokada", c)
         wgManager.setTunnelState(tunnel, Tunnel.State.UP)
+        StuckTunnelMonitor.start()
     }
 
     suspend fun stop() {
         log.v("Stopping WG tunnel")
+        StuckTunnelMonitor.stop()
         val tunnels = wgManager.getTunnels()
         if (tunnels.isNotEmpty()) wgManager.setTunnelState(tunnels.first(), Tunnel.State.DOWN)
     }

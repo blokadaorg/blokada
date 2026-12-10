@@ -47,6 +47,14 @@ Scope: Home power toggle, app unpause, onboarding exceptions.
 Non-rules: Missing DNS permissions for paid users are not equivalent to freemium extension inactivity.
 Verification: Check `AppStartStore._unpauseApp` behavior by account state.
 
+### Rule: A stuck Plus tunnel prompts, never pauses on its own
+Applies to: v6 (Android; iOS pending)
+Intent: Get a user online on a captive portal or a network that blocks the VPN, without dropping protection behind their back.
+Rule: While the app is `activatedPlus`, the engine polls WireGuard byte counters every 5 s. If for 20 s nothing comes back while something goes out, it shows one notification with a "Pause protection" action. The action runs the indefinite pause (a timed pause keeps the Plus tunnel up), then schedules the "Blokada is still paused" reminder for 30 min later. Resuming protection cancels the reminder. At most one prompt per network until protection is resumed. The prompt is withdrawn when traffic comes back or the tunnel stops.
+Scope: `StuckTunnelDetector`, `StuckTunnelMonitor`, `StuckTunnelNotification`, `WgTunnel`.
+Non-rules: Handshake age is not a stuck signal: a healthy tunnel reads up to 120 s between rekeys. An idle tunnel is never stuck. No automatic pause or resume.
+Verification: Point the tunnel at a closed port: rx stays 0, tx grows by handshake retries, the prompt appears within about 20 s. A healthy tunnel under traffic and an idle tunnel never prompt.
+
 ## Edge Cases
 
 - Restore flows for paid subscriptions should not immediately force the post-purchase DNS onboarding sheet.

@@ -807,7 +807,7 @@
     <string name="settings_plan_status_active_until">%s · aktiv tills %s</string>
     <string name="settings_plan_action_upgrade_plus">Uppgradera till Blokada Plus</string>
     <string name="settings_weekly_report_title">Veckovis integritetsrapport</string>
-    <string name="settings_weekly_report_brief">Send a weekly summary of tracker activity</string>
+    <string name="settings_weekly_report_brief">Skicka en veckosammanfattning av aktivitet i spårarna</string>
     <string name="notification_activity_logging_reminder_body">Enable activity logging to receive your weekly Privacy Pulse reports.</string>
     <string name="bypass_list_header">Bypassed apps</string>
     <string name="freemium_refresh_header">Update your filters</string>
