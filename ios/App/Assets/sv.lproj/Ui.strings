@@ -1119,7 +1119,7 @@
 
 // Settings toggle for the weekly privacy report notification: title and description
 "settings weekly report title" = "Veckovis integritetsrapport";
-"settings weekly report brief" = "Send a weekly summary of tracker activity";
+"settings weekly report brief" = "Skicka en veckosammanfattning av aktivitet i spårarna";
 // Notification asking the user to turn on activity logging so weekly reports work
 "notification activity logging reminder body" = "Enable activity logging to receive your weekly Privacy Pulse reports.";
 // Header of the list of apps excluded from the VPN (Android, Blokada Plus)
