@@ -101,8 +101,9 @@ object AccountRestoreBinding : AccountRestoreOps {
                     } catch (ex: Exception) {
                         Logger.w("RestoreKey", "Could not clear old restore key".cause(ex))
                     }
-                    createKey(accountId)
-                    writeMarker(accountId)
+                    // A local-only key is retried next launch, so it moves to
+                    // the cloud once the user sets up a screen lock.
+                    if (createKey(accountId)) writeMarker(accountId)
                 }
                 Result.success(Unit)
             } catch (ex: Exception) {
@@ -131,20 +132,23 @@ object AccountRestoreBinding : AccountRestoreOps {
      * End-to-end encrypted cloud backup first, so the key also restores from
      * the cloud and not only in a device-to-device transfer. A device without
      * E2EE (no screen lock) can still hand the key over device to device.
+     * Returns whether the key is backed up to the cloud.
      */
-    private suspend fun createKey(accountId: String) {
+    private suspend fun createKey(accountId: String): Boolean {
         val json = RestoreKeyJson.createRequest(accountId, challenge())
         try {
             manager.createCredential(
                 context.requireContext(),
                 CreateRestoreCredentialRequest(json, isCloudBackupEnabled = true)
             )
+            return true
         } catch (ex: E2eeUnavailableException) {
             Logger.w("RestoreKey", "No E2EE backup, creating a local-only restore key")
             manager.createCredential(
                 context.requireContext(),
                 CreateRestoreCredentialRequest(json, isCloudBackupEnabled = false)
             )
+            return false
         }
     }
 
