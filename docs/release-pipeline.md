@@ -532,12 +532,12 @@ they did on the promote path.
 
 `make promote-android` runs `scripts/verify-play-version-code.rb` first, which
 lists the package's uploaded bundles and APKs and fails naming the code if it
-is above every listed one. Without it, a code that was never uploaded surfaces
-as a generic Play track error that says nothing about where the code should
-have come from. The list leaves out bundles superseded on their track (1286
-after 1287-1291 replaced it on internal), so a missing code below the newest
-listed one only warns and Play's track update decides; the rule is in
-`scripts/play_version_code.rb`.
+is not among them. Without it, a code that was never uploaded surfaces as a
+generic Play track error that says nothing about where the code should have
+come from. The list also leaves out a bundle superseded on internal by newer
+uploads, and the track update refuses such a code too ("APK version codes
+could not be found", build 1286 after 1287-1293): only Play Console can still
+release it, so promote a candidate before newer builds bury it.
 
 It uses fastlane's own client — `Supply::Client#aab_version_codes` and
 `#apks_version_codes` (`supply/lib/supply/client.rb:268-283`), authenticated by
