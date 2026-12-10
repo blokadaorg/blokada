@@ -9,7 +9,8 @@ name: Device review
 # which the release routine reads before it reports a build ready to promote.
 #
 # Dispatched by the release routine (or by hand) with a build number. Holds no
-# store keys and never promotes. The agent gets no write token and no network
+# store keys and never promotes; it only dispatches hold-candidate.yml, which
+# pins the build on Play's alpha track before newer merges can bury it. The agent gets no write token and no network
 # tool, and reads files only inside the checkout. It drives the phone through
 # review-session.mjs, whose guardrails refuse a tap or typed text when the
 # selector, or the id or label of the element it resolves to, names a
@@ -154,6 +155,23 @@ jobs:
           retention-days: 30
           # A rerun keeps the run id, so it replaces the earlier attempt's artifact.
           overwrite: true
+
+  # Right after resolve: every merge from here on supersedes the build on
+  # internal, and once superseded Play's API can no longer release it.
+  hold_android:
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # dispatches hold-candidate.yml
+    steps:
+      - name: Hold the build on alpha
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ inputs.build }}
+        run: |
+          gh workflow run hold-candidate.yml --repo "$GITHUB_REPOSITORY" --ref main -f build="$BUILD"
+          echo "Dispatched hold-candidate.yml for build $BUILD" >> "$GITHUB_STEP_SUMMARY"
 
   review:
     needs: resolve

@@ -1,0 +1,81 @@
+name: Hold candidate on alpha
+
+# Puts a release candidate's Android build on Play's alpha track for both
+# apps, so it stays releasable until promote.yml ships it. Every merge's CI
+# Release replaces the build on internal, and Play's API cannot release a
+# bundle that a newer one superseded there (the track update fails with "APK
+# version codes could not be found"): build 1286 was buried that way by seven
+# merges between its review and its promote. A bundle on alpha is never
+# superseded by CI Release, which writes only internal.
+#
+# Dispatched by device-review.yml when a build's review starts. It writes alpha
+# only, which promote.yml writes first anyway, so a rerun or the later promote
+# is idempotent. Alpha changes go to Play's review like any release.
+#
+# Not in the store-publish concurrency group: GitHub keeps one pending run per
+# group, so a pending hold would evict a pending CI Release or promote, and the
+# other way round.
+run-name: Hold build ${{ inputs.build }} on alpha
+
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: "Build number to hold (the N of build/N)"
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: hold-candidate
+  cancel-in-progress: false
+
+jobs:
+  hold:
+    runs-on: ubuntu-latest
+    environment: release
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [six, family]
+    env:
+      LANG: en_US.UTF-8
+      LC_ALL: en_US.UTF-8
+      FLAVOR: ${{ matrix.flavor }}
+      BUILD: ${{ inputs.build }}
+    steps:
+      - name: Check the build number
+        run: |
+          if ! [[ "$BUILD" =~ ^[1-9][0-9]{3,}$ ]]; then
+            echo "::error::build must be a build number such as 1232, got '$BUILD'"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      # Same pin as promote.yml's promote_android, for the same reason.
+      - name: Install the fastlane release promote-android depends on
+        env:
+          PROMOTE_FASTLANE_VERSION: "2.228.0"
+        run: |
+          set -euo pipefail
+          sudo gem install fastlane -v "$PROMOTE_FASTLANE_VERSION" --no-document
+          fastlane "_${PROMOTE_FASTLANE_VERSION}_" --version
+          echo "PROMOTE_FASTLANE=fastlane _${PROMOTE_FASTLANE_VERSION}_" >> "$GITHUB_ENV"
+
+      - name: Release to alpha
+        env:
+          BLOKADA_GPLAY_KEY_BASE64: ${{ secrets.BLOKADA_GPLAY_KEY_BASE64 }}
+        run: >-
+          make promote-android FLAVOR="$FLAVOR" FASTLANE="$PROMOTE_FASTLANE"
+          BLOKADA_VERSION_CODE="$BUILD" PUBLIC_RELEASE=false GPLAY_PROMOTE_TRACKS=alpha
+
+      - name: Clean Google Play key
+        if: always()
+        run: make gplay-key-clean

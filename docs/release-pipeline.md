@@ -537,7 +537,12 @@ generic Play track error that says nothing about where the code should have
 come from. The list also leaves out a bundle superseded on internal by newer
 uploads, and the track update refuses such a code too ("APK version codes
 could not be found", build 1286 after 1287-1293): only Play Console can still
-release it, so promote a candidate before newer builds bury it.
+release it. So a device review dispatches `hold-candidate.yml`, which writes
+the candidate to alpha for both apps as soon as the review starts; CI Release
+never writes alpha, so the build stays releasable until promote ships it. If
+the hold fails with the message above, a merge buried the build before its
+review was dispatched: put it on alpha from Play Console, or review a newer
+build.
 
 It uses fastlane's own client — `Supply::Client#aab_version_codes` and
 `#apks_version_codes` (`supply/lib/supply/client.rb:268-283`), authenticated by
