@@ -2,6 +2,7 @@ import 'package:common/src/app_variants/family/module/family/family.dart';
 import 'package:common/src/app_variants/family/widget/filters_section.dart';
 import 'package:common/src/core/core.dart';
 import 'package:common/src/features/customlist/domain/customlist.dart';
+import 'package:common/src/features/customlist/domain/exception_input.dart';
 import 'package:common/src/features/journal/domain/journal.dart';
 import 'package:common/src/features/plus/ui/vpn_bypass_dialog.dart';
 import 'package:common/src/features/plus/ui/vpn_bypass_section.dart';
@@ -13,6 +14,7 @@ import 'package:common/src/features/stats/ui/stats_detail_section.dart';
 import 'package:common/src/features/stats/ui/stats_filter_chips.dart';
 import 'package:common/src/features/stats/ui/stats_section.dart';
 import 'package:common/src/features/support/ui/support_section.dart';
+import 'package:common/src/features/toast/domain/toast.dart';
 import 'package:common/src/shared/automation/ids.dart';
 import 'package:common/src/shared/navigation.dart';
 import 'package:common/src/shared/ui/dialog.dart';
@@ -87,6 +89,7 @@ class DetailRoute {
 class DetailRoutes with Logging {
   late final _custom = Core.get<CustomlistActor>();
   late final _bypass = Core.get<BypassAddDialog>();
+  late final _toast = Core.get<ToastActor>();
 
   late final Map<Paths, DetailRoute> _routes = Map.fromEntries(<DetailRoute>[
     DetailRoute(
@@ -225,15 +228,19 @@ class DetailRoutes with Logging {
         child: NavBarButton(
           onTap: () {
             showAddExceptionDialog(context, onConfirm: (entry, blocked) {
-              final trimmed = entry.trim();
-              if (trimmed.isEmpty) return;
-
-              final isWildcard = trimmed.startsWith("*.");
-              final domain = isWildcard ? trimmed.substring(2) : trimmed;
-              if (domain.isEmpty) return;
+              final input = parseExceptionInput(entry);
+              if (input == null) {
+                // Something typed that holds no domain, like "https://":
+                // say so rather than drop it silently. Empty stays silent.
+                final typed = entry.trim();
+                if (typed.isNotEmpty && typed != "*.") {
+                  _toast.showError("toast save failed".i18n);
+                }
+                return;
+              }
 
               log(Markers.userTap).trace("addCustom", (m) async {
-                await _custom.addOrRemove(domain, isWildcard, m, gotBlocked: !blocked);
+                await _custom.addOrRemove(input.domain, input.wildcard, m, gotBlocked: !blocked);
               });
             });
           },
