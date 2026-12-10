@@ -20,7 +20,6 @@
 # Fails closed: every error path exits non-zero.
 
 require 'optparse'
-require_relative 'play_version_code'
 
 begin
   require 'supply'
@@ -129,8 +128,7 @@ ensure
   end
 end
 
-case PlayVersionCode.verdict(codes, version_code)
-when :never_uploaded
+unless codes.include?(version_code)
   newest = codes.empty? ? "none" : codes.max
   fail_with(
     "store version code #{version_code} has never been uploaded to #{package_name}, " \
@@ -139,14 +137,11 @@ when :never_uploaded
     "it to the internal track.\n" \
     "       Check that the ci-release run for this build number finished " \
     "successfully.\n" \
-    "       Highest uploaded code for this package: #{newest}."
-  )
-when :maybe_superseded
-  warn(
-    "Warning: Play does not list store version code #{version_code} for #{package_name}, " \
-    "but it lists newer ones (up to #{codes.max}).\n" \
-    "         Play leaves out bundles superseded on their track; continuing, and " \
-    "Play's track update will refuse the code if it was never uploaded."
+    "       Highest uploaded code for this package: #{newest}.\n" \
+    "       If Play Console's bundle explorer shows the code as superseded, newer " \
+    "builds replaced it on internal and Play's API can no longer release it\n" \
+    "       (the track update fails with \"APK version codes could not be found\"). " \
+    "Release it from Play Console instead."
   )
 end
 
