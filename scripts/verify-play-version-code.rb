@@ -20,6 +20,7 @@
 # Fails closed: every error path exits non-zero.
 
 require 'optparse'
+require_relative 'play_version_code'
 
 begin
   require 'supply'
@@ -128,7 +129,8 @@ ensure
   end
 end
 
-unless codes.include?(version_code)
+case PlayVersionCode.verdict(codes, version_code)
+when :never_uploaded
   newest = codes.empty? ? "none" : codes.max
   fail_with(
     "store version code #{version_code} has never been uploaded to #{package_name}, " \
@@ -138,6 +140,13 @@ unless codes.include?(version_code)
     "       Check that the ci-release run for this build number finished " \
     "successfully.\n" \
     "       Highest uploaded code for this package: #{newest}."
+  )
+when :maybe_superseded
+  warn(
+    "Warning: Play does not list store version code #{version_code} for #{package_name}, " \
+    "but it lists newer ones (up to #{codes.max}).\n" \
+    "         Play leaves out bundles superseded on their track; continuing, and " \
+    "Play's track update will refuse the code if it was never uploaded."
   )
 end
 
