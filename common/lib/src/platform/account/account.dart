@@ -177,14 +177,7 @@ abstract class AccountStoreBase with Store, Logging, Actor, Emitter {
   Future<void> restore(AccountId id, Marker m) async {
     return await log(m).trace("restore", (m) async {
       try {
-        final sanitizedId = _sanitizeAccountId(id);
-        _ensureValidAccountId(sanitizedId);
-        final jsonAccount = await _api.getAccount(sanitizedId, m);
-        // Reject an account of the other flavor before persisting it, or the
-        // next launch fails to load it and replaces it with a new account.
-        _ensureValidAccountType(jsonAccount);
-        await _persistence.saveJson(m, keyAccount, jsonAccount.toJson(), isBackup: true);
-        await _changeAccount(AccountState(jsonAccount.id, jsonAccount), m);
+        final jsonAccount = await _loadById(id, m);
         if (jsonAccount.isActive()) {
           await sleepAsync(const Duration(milliseconds: 500));
           await _stage.setRoute("home", m);
@@ -200,6 +193,30 @@ abstract class AccountStoreBase with Store, Logging, Actor, Emitter {
         rethrow;
       }
     });
+  }
+
+  /// Loads the account a restore key on a new device points to. Same checks
+  /// as [restore], but silent: it runs at first launch, before onboarding, and
+  /// the user did not ask for anything. Errors are left to the caller, which
+  /// decides between dropping the key and retrying startup.
+  @action
+  Future<void> restoreFromKey(AccountId id, Marker m) async {
+    return await log(m).trace("restoreFromKey", (m) async {
+      await _loadById(id, m);
+    });
+  }
+
+  /// Fetches [id] from the API, validates it, then stores and switches to it.
+  Future<JsonAccount> _loadById(AccountId id, Marker m) async {
+    final sanitizedId = _sanitizeAccountId(id);
+    _ensureValidAccountId(sanitizedId);
+    final jsonAccount = await _api.getAccount(sanitizedId, m);
+    // Reject an account of the other flavor before persisting it, or the
+    // next launch fails to load it and replaces it with a new account.
+    _ensureValidAccountType(jsonAccount);
+    await _persistence.saveJson(m, keyAccount, jsonAccount.toJson(), isBackup: true);
+    await _changeAccount(AccountState(jsonAccount.id, jsonAccount), m);
+    return jsonAccount;
   }
 
   @action

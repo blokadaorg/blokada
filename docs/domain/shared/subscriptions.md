@@ -55,6 +55,14 @@ Scope: Paywall restore handling.
 Non-rules: This is not a restore failure; the "restore failed" modal is for errors from the store, and it closes the paywall. Lapsed access levels do not prove this store account bought before: the profile is tied to the Blokada account, so expired and never-bought share one message.
 Verification: Restore on a store account with no purchase; check the dialog shows and the paywall stays open.
 
+### Rule: A new Android phone comes back on the old account
+Applies to: shared (Android only)
+Intent: Moving phones must not land a paying user on a new account and the paywall.
+Rule: Android keeps a restore key (Restore Credentials) holding the ID of the active account. A launch that finds no stored account reads the key before creating one and silently loads that account through the same API and flavor checks as a restore by ID. The key is rewritten when another active account replaces the current one and removed when an inactive one does, or when its account no longer loads.
+Scope: First launch, restore by ID, purchase, account replacement.
+Non-rules: Auto Backup of the stored account stays the first path; the key is only read when nothing is stored. An inactive account never writes a key, but an expired account that still holds one is restored. iOS has no restore key.
+Verification: Android Studio Backup and Restore (Cloud and Device to Device) with Auto Backup data excluded; the fresh install opens on the old account.
+
 ## Identity Notes
 
 - Payment-provider identity should only be attached to an account after that account has been active before. This avoids creating duplicate purchase-provider profiles for brand-new users.
