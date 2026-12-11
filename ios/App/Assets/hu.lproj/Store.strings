@@ -1,0 +1,30 @@
+//
+//  This file is part of Blokada.
+//
+//  This Source Code Form is subject to the terms of the Mozilla Public
+//  License, v. 2.0. If a copy of the MPL was not distributed with this
+//  file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+//  Copyright © 2020 Blocka AB. All rights reserved.
+//
+//  @author Karol Gusak
+//
+
+"store six home title" = "Blokkolja a hirdetéseket az alkalmazásokban és a játékokban";
+"store six home subtitle" = "Nem csak a Safariban";
+"store six pulse title" = "Nézd meg, ki próbál követni";
+"store six pulse subtitle" = "Személyes heti jelentésed";
+"store six activity title" = "Az alkalmazásaid minden kapcsolata";
+"store six activity subtitle" = "Valós időben láthatod, mi lett blokkolva és engedélyezve";
+"store six plus title" = "Adj hozzá WireGuard VPN-t a Plusszal";
+"store six plus subtitle" = "Válassz egy helyszínt, és kapcsold be";
+"store six blocklists title" = "Válaszd ki, mit szeretnél blokkolni";
+"store six blocklists subtitle" = "Válogatott tiltólisták, mindegyik egyetlen érintéssel bekapcsolható";
+"store six devices title" = "Egy fiók az összes eszközödhöz";
+"store six devices subtitle" = "A Plushoz csatlakoztatott összes eszköz egy listában";
+"store family home title" = "Szülői felügyelet *minden eszközön*";
+"store family shields title" = "Blokkold a *felnőtteknek szóló tartalmakat* és az alkalmazásokat";
+"store family safesearch title" = "*Biztonságos keresés* minden böngészőben";
+"store family stats title" = "Kövesd nyomon minden gyermeked *tevékenységét*";
+"store family link title" = "Adj hozzá egy eszközt *QR-kóddal*";
+"store family lock title" = "A *PIN-kódos zárolás* védi a beállításokat";

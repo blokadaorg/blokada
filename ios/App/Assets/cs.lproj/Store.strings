@@ -1,0 +1,30 @@
+//
+//  This file is part of Blokada.
+//
+//  This Source Code Form is subject to the terms of the Mozilla Public
+//  License, v. 2.0. If a copy of the MPL was not distributed with this
+//  file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+//  Copyright © 2020 Blocka AB. All rights reserved.
+//
+//  @author Karol Gusak
+//
+
+"store six home title" = "Blokuje reklamy v aplikacích a hrách";
+"store six home subtitle" = "Nejen v Safari";
+"store six pulse title" = "Zjistěte, kdo se vás snaží sledovat";
+"store six pulse subtitle" = "Váš soukromý týdenní přehled";
+"store six activity title" = "Všechna připojení vašich aplikací";
+"store six activity subtitle" = "Blokovaná i povolená připojení v reálném čase";
+"store six plus title" = "S tarifem Plus získáte VPN WireGuard";
+"store six plus subtitle" = "Vyberte lokalitu a zapněte připojení";
+"store six blocklists title" = "Vyberte, co chcete blokovat";
+"store six blocklists subtitle" = "Každý pečlivě vybraný blokovací seznam aktivujete jediným klepnutím";
+"store six devices title" = "Jeden účet pro všechna vaše zařízení";
+"store six devices subtitle" = "Všechna zařízení s Plus na jednom seznamu";
+"store family home title" = "Rodičovská kontrola na *každém zařízení*";
+"store family shields title" = "Blokujte *obsah pro dospělé* a aplikace";
+"store family safesearch title" = "*Bezpečné vyhledávání* v každém prohlížeči";
+"store family stats title" = "Sledujte *aktivitu* každého dítěte";
+"store family link title" = "Přidejte zařízení pomocí *QR kódu*";
+"store family lock title" = "*Zámek s PINem* chrání nastavení";

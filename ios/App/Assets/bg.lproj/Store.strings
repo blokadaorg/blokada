@@ -1,0 +1,30 @@
+//
+//  This file is part of Blokada.
+//
+//  This Source Code Form is subject to the terms of the Mozilla Public
+//  License, v. 2.0. If a copy of the MPL was not distributed with this
+//  file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+//  Copyright © 2020 Blocka AB. All rights reserved.
+//
+//  @author Karol Gusak
+//
+
+"store six home title" = "Blocks ads in apps and games";
+"store six home subtitle" = "Not just in Safari";
+"store six pulse title" = "See who tries to track you";
+"store six pulse subtitle" = "Your private weekly report";
+"store six activity title" = "Every connection your apps make";
+"store six activity subtitle" = "Blocked and allowed, as it happens";
+"store six plus title" = "Add a WireGuard VPN with Plus";
+"store six plus subtitle" = "Pick a location and switch it on";
+"store six blocklists title" = "Choose what gets blocked";
+"store six blocklists subtitle" = "Curated blocklists, one tap each";
+"store six devices title" = "One account for all your devices";
+"store six devices subtitle" = "Every device on Plus in one list";
+"store family home title" = "Parental control on *every device*";
+"store family shields title" = "Block *adult content* and apps";
+"store family safesearch title" = "*Safe search* in every browser";
+"store family stats title" = "See each child's *activity*";
+"store family link title" = "Add a device with a *QR code*";
+"store family lock title" = "A *PIN lock* keeps settings safe";

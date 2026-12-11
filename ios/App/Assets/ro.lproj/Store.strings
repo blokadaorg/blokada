@@ -1,0 +1,30 @@
+//
+//  This file is part of Blokada.
+//
+//  This Source Code Form is subject to the terms of the Mozilla Public
+//  License, v. 2.0. If a copy of the MPL was not distributed with this
+//  file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+//  Copyright © 2020 Blocka AB. All rights reserved.
+//
+//  @author Karol Gusak
+//
+
+"store six home title" = "Blochează reclamele din aplicații și jocuri";
+"store six home subtitle" = "Nu doar în Safari";
+"store six pulse title" = "Vezi cine încearcă să te urmărească";
+"store six pulse subtitle" = "Raportul tău săptămânal privat";
+"store six activity title" = "Fiecare conexiune făcută de aplicațiile tale";
+"store six activity subtitle" = "Conexiuni blocate și permise, în timp real";
+"store six plus title" = "Adaugă un VPN WireGuard cu Plus";
+"store six plus subtitle" = "Alege o locație și activeaz-o";
+"store six blocklists title" = "Alege ce să blochezi";
+"store six blocklists subtitle" = "Liste de blocare atent selectate, fiecare activată cu o atingere";
+"store six devices title" = "Un singur cont pentru toate dispozitivele tale";
+"store six devices subtitle" = "Toate dispozitivele cu Plus, într-o singură listă";
+"store family home title" = "Control parental pe *fiecare dispozitiv*";
+"store family shields title" = "Blochează *conținutul pentru adulți* și aplicațiile";
+"store family safesearch title" = "*Căutare sigură* în fiecare browser";
+"store family stats title" = "Vezi *activitatea* fiecărui copil";
+"store family link title" = "Adaugă un dispozitiv cu un *cod QR*";
+"store family lock title" = "O *blocare cu PIN* protejează setările";
