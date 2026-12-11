@@ -46,6 +46,10 @@
             </intent-filter>
         </activity>
 
+        <receiver
+            android:name="engine.StuckTunnelPauseReceiver"
+            android:exported="false" />
+
         <service
             android:name="com.wireguard.android.backend.GoBackend$VpnService"
             android:permission="android.permission.BIND_VPN_SERVICE"

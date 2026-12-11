@@ -28,6 +28,7 @@ import utils.NewMessageNotification
 import utils.NotificationChannels
 import utils.NotificationPrototype
 import utils.OnboardingNotification
+import utils.PauseTimeoutNotification
 import utils.QuickSettingsNotification
 import utils.AccountRescueNotification
 import utils.ActivityLoggingReminderNotification
@@ -48,6 +49,8 @@ val NOTIF_QUICKSETTINGS = "quickSettings" // Shown while QS is changing app stat
 val NOTIF_WEEKLY_REPORT = "weeklyReport"
 val NOTIF_ACTIVITY_LOGGING_REMINDER = "activityLoggingReminder"
 val NOTIF_ACCOUNT_RESCUE = "accountRescue"
+// Reminder after pausing from the stuck Plus tunnel prompt (#381)
+val NOTIF_STUCK_TUNNEL_REMINDER = "stuckTunnelReminder"
 private const val WEEKLY_REPORT_BACKGROUND_LEAD_MS = 60 * 60 * 1000L
 private const val WEEKLY_REPORT_REFRESH_TITLE = "Weekly report updated"
 private const val WEEKLY_REPORT_REFRESH_BODY = "Your weekly report is updated."
@@ -212,6 +215,7 @@ class NotificationAlarmReceiver : BroadcastReceiver() {
             NOTIF_ONBOARDING_FAMILY -> FamilyOnboardingNotification()
             NOTIF_NEW_MESSAGE -> NewMessageNotification(intent.getStringExtra("body"))
             NOTIF_QUICKSETTINGS -> QuickSettingsNotification()
+            NOTIF_STUCK_TUNNEL_REMINDER -> PauseTimeoutNotification()
             NOTIF_WEEKLY_REPORT -> {
                 val payload = WeeklyReportPayload.fromJson(intent.getStringExtra("body"))
                 if (payload == null || payload.title.isNullOrEmpty() || payload.body.isNullOrEmpty()) {
