@@ -1,0 +1,30 @@
+//
+//  This file is part of Blokada.
+//
+//  This Source Code Form is subject to the terms of the Mozilla Public
+//  License, v. 2.0. If a copy of the MPL was not distributed with this
+//  file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+//  Copyright © 2020 Blocka AB. All rights reserved.
+//
+//  @author Karol Gusak
+//
+
+"store six home title" = "يحظر الإعلانات في التطبيقات والألعاب";
+"store six home subtitle" = "ليس في سفاري وحده";
+"store six pulse title" = "اعرف من يحاول تتبّعك";
+"store six pulse subtitle" = "تقريرك الأسبوعي الخاص";
+"store six activity title" = "كل اتصال تُجريه تطبيقاتك";
+"store six activity subtitle" = "الاتصالات المحظورة والمسموح بها، لحظة بلحظة";
+"store six plus title" = "أضف شبكة VPN من WireGuard مع Plus";
+"store six plus subtitle" = "اختر موقعًا وفعّله";
+"store six blocklists title" = "اختر ما تريد حظره";
+"store six blocklists subtitle" = "قوائم حظر منتقاة، بنقرة واحدة لكل قائمة";
+"store six devices title" = "حساب واحد لجميع أجهزتك";
+"store six devices subtitle" = "كل أجهزتك على Plus في قائمة واحدة";
+"store family home title" = "رقابة أبوية على *كل جهاز*";
+"store family shields title" = "احظر *محتوى البالغين* والتطبيقات";
+"store family safesearch title" = "*البحث الآمن* في كل متصفح";
+"store family stats title" = "اطّلع على *نشاط* كل طفل";
+"store family link title" = "أضف جهازًا باستخدام *رمز QR*";
+"store family lock title" = "يحمي *قفل برمز PIN* الإعدادات";

@@ -1,0 +1,30 @@
+//
+//  This file is part of Blokada.
+//
+//  This Source Code Form is subject to the terms of the Mozilla Public
+//  License, v. 2.0. If a copy of the MPL was not distributed with this
+//  file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+//  Copyright © 2020 Blocka AB. All rights reserved.
+//
+//  @author Karol Gusak
+//
+
+"store six home title" = "Memblokir iklan di aplikasi dan game";
+"store six home subtitle" = "Bukan hanya di Safari";
+"store six pulse title" = "Lihat siapa yang mencoba melacak Anda";
+"store six pulse subtitle" = "Laporan mingguan pribadi Anda";
+"store six activity title" = "Setiap koneksi yang dibuat aplikasi Anda";
+"store six activity subtitle" = "Koneksi yang diblokir dan diizinkan, secara langsung";
+"store six plus title" = "Tambahkan VPN WireGuard dengan Plus";
+"store six plus subtitle" = "Pilih lokasi lalu aktifkan";
+"store six blocklists title" = "Pilih apa yang ingin diblokir";
+"store six blocklists subtitle" = "Daftar blokir pilihan, cukup satu ketukan per daftar";
+"store six devices title" = "Satu akun untuk semua perangkat Anda";
+"store six devices subtitle" = "Semua perangkat yang menggunakan Plus dalam satu daftar";
+"store family home title" = "Kontrol orang tua di *setiap perangkat*";
+"store family shields title" = "Blokir *konten dewasa* dan aplikasi";
+"store family safesearch title" = "*Pencarian aman* di setiap browser";
+"store family stats title" = "Lihat *aktivitas* setiap anak";
+"store family link title" = "Tambahkan perangkat dengan *kode QR*";
+"store family lock title" = "*Kunci PIN* menjaga keamanan pengaturan";

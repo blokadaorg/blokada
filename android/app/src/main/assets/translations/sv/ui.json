@@ -806,7 +806,7 @@
     "settings plan status active until": "%s · aktiv tills %s",
     "settings plan action upgrade plus": "Uppgradera till Blokada Plus",
     "settings weekly report title": "Veckovis integritetsrapport",
-    "settings weekly report brief": "Send a weekly summary of tracker activity",
+    "settings weekly report brief": "Skicka en veckosammanfattning av aktivitet i spårarna",
     "notification activity logging reminder body": "Enable activity logging to receive your weekly Privacy Pulse reports.",
     "bypass list header": "Bypassed apps",
     "freemium refresh header": "Update your filters",

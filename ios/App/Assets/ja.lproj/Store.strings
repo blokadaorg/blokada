@@ -1,0 +1,30 @@
+//
+//  This file is part of Blokada.
+//
+//  This Source Code Form is subject to the terms of the Mozilla Public
+//  License, v. 2.0. If a copy of the MPL was not distributed with this
+//  file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+//  Copyright © 2020 Blocka AB. All rights reserved.
+//
+//  @author Karol Gusak
+//
+
+"store six home title" = "アプリやゲーム内の広告をブロック";
+"store six home subtitle" = "Safariだけでなく";
+"store six pulse title" = "誰があなたを追跡しようとしているか確認";
+"store six pulse subtitle" = "あなたのプライバシーに関する週間レポート";
+"store six activity title" = "アプリによるすべての通信を確認";
+"store six activity subtitle" = "ブロックと許可の状況をリアルタイムで確認";
+"store six plus title" = "PlusでWireGuard VPNを追加";
+"store six plus subtitle" = "接続先を選んでオンにする";
+"store six blocklists title" = "ブロックするものを選択";
+"store six blocklists subtitle" = "厳選されたブロックリストを、それぞれワンタップで設定";
+"store six devices title" = "すべてのデバイスで使えるひとつのアカウント";
+"store six devices subtitle" = "Plusを利用するすべてのデバイスを一覧表示";
+"store family home title" = "*すべてのデバイス*でペアレンタルコントロール";
+"store family shields title" = "*成人向けコンテンツ*とアプリをブロック";
+"store family safesearch title" = "すべてのブラウザーで*セーフサーチ*";
+"store family stats title" = "子ども一人ひとりの*アクティビティ*を確認";
+"store family link title" = "*QRコード*でデバイスを追加";
+"store family lock title" = "*PINロック*で設定を保護";

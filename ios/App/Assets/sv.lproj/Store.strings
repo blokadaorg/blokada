@@ -1,0 +1,30 @@
+//
+//  This file is part of Blokada.
+//
+//  This Source Code Form is subject to the terms of the Mozilla Public
+//  License, v. 2.0. If a copy of the MPL was not distributed with this
+//  file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+//  Copyright © 2020 Blocka AB. All rights reserved.
+//
+//  @author Karol Gusak
+//
+
+"store six home title" = "Blockerar annonser i appar och spel";
+"store six home subtitle" = "Inte bara i Safari";
+"store six pulse title" = "Se vilka som försöker spåra dig";
+"store six pulse subtitle" = "Din privata veckorapport";
+"store six activity title" = "Varje anslutning dina appar gör";
+"store six activity subtitle" = "Blockerade och tillåtna – i realtid";
+"store six plus title" = "Lägg till en WireGuard-VPN med Plus";
+"store six plus subtitle" = "Välj en plats och aktivera den";
+"store six blocklists title" = "Välj vad som ska blockeras";
+"store six blocklists subtitle" = "Utvalda blockeringslistor, ett tryck per lista";
+"store six devices title" = "Ett konto för alla dina enheter";
+"store six devices subtitle" = "Alla dina Plus-enheter i en och samma lista";
+"store family home title" = "Föräldrakontroll på *alla enheter*";
+"store family shields title" = "Blockera *innehåll för vuxna* och appar";
+"store family safesearch title" = "*Säker sökning* i alla webbläsare";
+"store family stats title" = "Se varje barns *aktivitet*";
+"store family link title" = "Lägg till en enhet med en *QR-kod*";
+"store family lock title" = "Ett *PIN-lås* skyddar inställningarna";

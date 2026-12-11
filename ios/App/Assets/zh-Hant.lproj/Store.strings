@@ -1,0 +1,30 @@
+//
+//  This file is part of Blokada.
+//
+//  This Source Code Form is subject to the terms of the Mozilla Public
+//  License, v. 2.0. If a copy of the MPL was not distributed with this
+//  file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+//  Copyright © 2020 Blocka AB. All rights reserved.
+//
+//  @author Karol Gusak
+//
+
+"store six home title" = "阻擋應用程式和遊戲中的廣告";
+"store six home subtitle" = "不只在 Safari 中有效";
+"store six pulse title" = "看看誰試圖追蹤你";
+"store six pulse subtitle" = "你的專屬每週報告";
+"store six activity title" = "掌握應用程式建立的每個連線";
+"store six activity subtitle" = "即時查看哪些連線已阻擋、哪些已允許";
+"store six plus title" = "升級 Plus，加入 WireGuard VPN";
+"store six plus subtitle" = "選擇地點並啟用";
+"store six blocklists title" = "選擇要阻擋的內容";
+"store six blocklists subtitle" = "精選阻擋清單，每份輕點一下即可啟用";
+"store six devices title" = "一個帳號，適用於所有裝置";
+"store six devices subtitle" = "所有使用 Plus 的裝置，集中顯示在同一份清單中";
+"store family home title" = "在*每台裝置*上進行家長監護";
+"store family shields title" = "阻擋*成人內容*和應用程式";
+"store family safesearch title" = "在每個瀏覽器中使用*安全搜尋*";
+"store family stats title" = "查看每個孩子的*活動紀錄*";
+"store family link title" = "使用*QR 碼*新增裝置";
+"store family lock title" = "*PIN 碼鎖定*功能可保護設定";
