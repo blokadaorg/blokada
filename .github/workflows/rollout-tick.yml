@@ -125,23 +125,20 @@ jobs:
           set -euo pipefail
           failed=""
           rollout() { # platform action
-            local title="Store rollout six $1 $2" before id conclusion
-            # The runs that already exist, so the new one is told apart from
-            # a manual run with the same title.
-            before=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow store-rollout.yml --limit 50 \
-              --json databaseId --jq '[.[].databaseId]')
+            # The request id is in the dispatched run's name, so the tick
+            # watches its own run and never a manual one with the same action.
+            local request="tick-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$1-$2" id conclusion
+            local title="Store rollout six $1 $2 [$request]"
             if [ "$DRY_RUN" = "true" ]; then
-              echo "- Dry run: would dispatch \`$title\`" >> "$GITHUB_STEP_SUMMARY"
+              echo "- Dry run: would dispatch \`Store rollout six $1 $2\`" >> "$GITHUB_STEP_SUMMARY"
               return 0
             fi
             gh workflow run store-rollout.yml --repo "$GITHUB_REPOSITORY" --ref main \
-              -f flavor=six -f platform="$1" -f action="$2"
-            # The oldest new run with this title is ours: it was dispatched
-            # before any later one.
+              -f flavor=six -f platform="$1" -f action="$2" -f request_id="$request"
             for _ in $(seq 30); do
               id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow store-rollout.yml --event workflow_dispatch \
                 --limit 20 --json databaseId,displayTitle \
-                --jq "[.[] | select(.displayTitle == \"$title\") | .databaseId | select(IN(${before}[]) | not)] | min // empty")
+                --jq "[.[] | select(.displayTitle == \"$title\")][0].databaseId // empty")
               [ -n "$id" ] && break
               sleep 10
             done

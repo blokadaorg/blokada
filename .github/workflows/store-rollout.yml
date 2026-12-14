@@ -1,5 +1,5 @@
 name: Store Rollout
-run-name: Store rollout ${{ inputs.flavor }} ${{ inputs.platform }} ${{ inputs.action }}
+run-name: Store rollout ${{ inputs.flavor }} ${{ inputs.platform }} ${{ inputs.action }}${{ inputs.request_id && format(' [{0}]', inputs.request_id) || '' }}
 
 # Moves a release that promote.yml already put in the stores: raises, halts or
 # resumes the Play staged rollout, pauses or resumes the App Store phased
@@ -27,6 +27,11 @@ on:
         required: true
         type: choice
         options: [halt, pause, advance, raise, resume, release]
+      request_id:
+        description: "Set by rollout-tick.yml so it can find the run it dispatched; leave empty"
+        required: false
+        default: ""
+        type: string
       fraction:
         description: "Android raise only. Share of users to roll out to, as a fraction above 0 and at most 1 or a percentage with %: 0.2 or 20% is 20% of users, 1 or 100% completes the rollout. A bare 20 is refused."
         required: false
