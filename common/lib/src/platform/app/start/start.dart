@@ -67,9 +67,9 @@ abstract class AppStartStoreBase with Store, Logging, Actor {
   // pause and unpause paths never wait on persistence.
   bool _pending = false;
 
-  // Set while an unpause runs, so the cloud pause job neither starts nor
-  // re-arms behind it.
-  bool _unpausing = false;
+  // Unpauses in progress (they can overlap), so the cloud pause job neither
+  // starts nor re-arms behind any of them.
+  int _unpausing = 0;
 
   // The cloud pause attempt in flight, so an unpause can wait for it.
   Future<void>? _cloudPauseInFlight;
@@ -318,7 +318,7 @@ abstract class AppStartStoreBase with Store, Logging, Actor {
 
   // Catches its own errors: a throwing job stops after a few scheduler retries.
   Future<bool> _cloudPauseJob(Marker m) async {
-    if (!_paused || !_pending || _unpausing) return false;
+    if (!_paused || !_pending || _unpausing > 0) return false;
     final attempt = _pauseApp(m);
     _cloudPauseInFlight = attempt;
     try {
@@ -327,7 +327,7 @@ abstract class AppStartStoreBase with Store, Logging, Actor {
       log(m).i("Cloud pause landed");
     } catch (e) {
       // An unpause that started meanwhile owns the cloud state now.
-      if (_unpausing) return false;
+      if (_unpausing > 0) return false;
       log(m).w("Cloud pause failed, retrying in $_cloudPauseRetryDelay: $e");
       await _scheduleCloudPause(m);
       final next = _cloudPauseRetryDelay * 2;
@@ -343,7 +343,7 @@ abstract class AppStartStoreBase with Store, Logging, Actor {
     await log(m).trace("unpauseApp", (m) async {
       // A late cloud pause after this unpause would leave the cloud paused
       // under an active app: stop retrying and let an attempt in flight end.
-      _unpausing = true;
+      _unpausing++;
       await _scheduler.stop(m, _keyCloudPause);
       final inFlight = _cloudPauseInFlight;
       if (inFlight != null) {
@@ -396,9 +396,10 @@ abstract class AppStartStoreBase with Store, Logging, Actor {
         await _permStore.syncPerms(m);
         rethrow;
       } finally {
-        _unpausing = false;
-        // Still paused here (failed unpause): keep pausing the cloud.
-        if (_pending) await _scheduleCloudPause(m);
+        _unpausing--;
+        // Still paused once the last unpause ended (it failed): keep pausing
+        // the cloud.
+        if (_unpausing == 0 && _pending) await _scheduleCloudPause(m);
       }
     });
     return false;
