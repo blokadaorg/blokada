@@ -17,9 +17,9 @@ By default the pipeline stops at Play `alpha`/`beta` and at an App Store version
 in Pending Developer Release, and **neither reaches production**. The
 `public_release` input is what takes the live step: it sends both Android
 flavors to Play `production` and lets the Family App Store version publish
-itself once approved. Blokada 6 on the App Store is never published
-automatically: a maintainer's click, or `rollout-tick.yml` once the go-live
-was approved. See
+itself once approved. `promote.yml` never releases Blokada 6 on the App
+Store: a maintainer's click does, or `rollout-tick.yml` for a phased version
+once its go-live was approved. See
 [Reaching production](#reaching-production).
 
 The point is that the binary you ship is the exact binary that has been sitting
@@ -395,8 +395,9 @@ What `promote.yml` never does on its own:
   version*.
 - **Raising six's Play rollout** — `store-rollout.yml` with `raise`, or Play
   Console → *Production* → the staged release → increase the percentage. Play
-  has no time-based ramp; `rollout-tick.yml` advances it daily along the
-  ladder, and these are the manual alternatives.
+  has no time-based ramp; `rollout-tick.yml` advances it along the ladder when
+  the vitals gate passes and the step is due, and these are the manual
+  alternatives.
   `GPLAY_SIX_PRODUCTION_ROLLOUT` sets only the starting fraction.
 
   **This is not optional maintenance — it gates the next public release of
@@ -490,7 +491,9 @@ desktop app cost the 26.12.1286 ramp two days). It only decides when to ask:
   version; off 1% the days are pooled. When the rates leave the new version
   out, crash report counts stand in; from 20% up only on days whose rates are
   published and leave it out, so a step waits about three days for its first
-  full Play day, and a day under 100 users is never judged on counts. Off 1%,
+  full Play day, and a day under 100 users is never judged on counts. Counts
+  are only read when no day has full rates: one passing rated day passes the
+  step. Off 1%,
   a pass needs no evidence: with no rates and no usable report counts the
   step advances without an alert, resting on the device review. A
   pass that is due advances, a failure halts, anything else holds. These
