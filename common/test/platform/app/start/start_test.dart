@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:common/src/features/modal/domain/modal.dart';
 import 'package:common/src/features/payment/domain/payment.dart';
 import 'package:common/src/features/safari/domain/safari.dart';
@@ -869,6 +871,77 @@ void main() {
         expect(await autoStart.callback(m), isFalse);
         verifyNever(plus.reactToAppPause(true, any));
         verifyNever(app.appPaused(false, any));
+      });
+    });
+
+    test("autoStartSeesAPauseMadeAfterStartup", () async {
+      await withTrace((m) async {
+        Core.register(CurrentModalValue());
+        final app = MockAppStore();
+        final device = MockDeviceStore();
+        final plus = MockPlusActor();
+        final timer = await setUpPlus(m, app, device, plus);
+        var conditions = AppStatusStrategy(
+          accountIsCloud: true,
+          accountIsPlus: true,
+          cloudPermEnabled: false,
+          cloudPermCheckSettled: true,
+        );
+        when(app.conditions).thenAnswer((_) => conditions);
+        when(app.status).thenReturn(AppStatus.deactivated);
+        when(device.cloudEnabled).thenReturn(true);
+        final account = MockAccountStore();
+        when(account.type).thenReturn(AccountType.plus);
+        Core.register<AccountStore>(account);
+        final stage = MockStageStore();
+        when(stage.route).thenReturn(StageRouteState.init().newFg());
+        Core.register<StageStore>(stage);
+
+        // Startup loads "not pending", then the user pauses from the prompt.
+        final subject = AppStartStore();
+        await subject.startApp(m);
+        await subject.pauseAppLocalFirst(m);
+        clearInteractions(app);
+        clearInteractions(plus);
+
+        conditions = conditions.update(cloudPermEnabled: true);
+        await subject.onAppStatus(m);
+        expect(await lastJob(timer).callback(m), isFalse);
+        verifyNever(plus.reactToAppPause(true, any));
+        verifyNever(app.appPaused(false, any));
+      });
+    });
+
+    test("aFailedAttemptDuringUnpauseDoesNotRearm", () async {
+      await withTrace((m) async {
+        final app = MockAppStore();
+        final device = MockDeviceStore();
+        final plus = MockPlusActor();
+        final timer = await setUpPlus(m, app, device, plus);
+        final perm = MockPlatformPermActor();
+        when(perm.isPrivateDnsEnabledFor(any)).thenAnswer((_) => true);
+        Core.register<PlatformPermActor>(perm);
+        final account = MockAccountStore();
+        when(account.type).thenAnswer((_) => AccountType.plus);
+        Core.register<AccountStore>(account);
+        Core.register<StageStore>(MockStageStore());
+        final subject = AppStartStore();
+        await subject.pauseAppLocalFirst(m);
+        final job = lastJob(timer);
+
+        // The attempt is in flight when the user resumes, then fails.
+        final attempt = Completer<void>();
+        when(device.setCloudEnabled(any, false)).thenAnswer((_) => attempt.future);
+        final running = job.callback(m);
+        final resuming = subject.unpauseApp(m);
+        attempt.completeError(Exception("captive portal"));
+        await running;
+        await resuming;
+
+        verifyNever(timer.addOrUpdate(any, immediate: anyNamed("immediate")));
+        // Refreshed first, in case the failed attempt paused the cloud anyway.
+        verify(device.fetch(any, force: true)).called(1);
+        expect(await Core.get<PendingCloudPauseValue>().now(), isFalse);
       });
     });
 

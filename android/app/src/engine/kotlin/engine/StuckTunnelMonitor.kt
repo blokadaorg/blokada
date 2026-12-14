@@ -49,9 +49,6 @@ object StuckTunnelMonitor {
     private const val POLL_MS = 5_000L
     private const val REMINDER_DELAY_MS = 30 * 60 * 1000L
 
-    // Within the receiver's goAsync() budget of about 10 s.
-    private const val PAUSE_CHECKS = 10
-    private const val PAUSE_CHECK_MS = 500L
 
     private val log = Logger("StuckTunnel")
     private val wgManager by lazy { MainApplication.getTunnelManager() }
@@ -67,6 +64,10 @@ object StuckTunnelMonitor {
     private val promptedOn = mutableSetOf<NetworkDescriptor?>()
 
     private var promptShown = false
+
+    // A prompt pause waits for the app to read paused before its reminder.
+    @Volatile
+    private var reminderRequested = false
     private var blockedLogged = false
 
     @Synchronized
@@ -136,33 +137,14 @@ object StuckTunnelMonitor {
 
     // Called from the notification action. Uses the local-first pause: the
     // network may not reach the cloud API, and the normal pause stops the VPN
-    // only after the cloud accepts it (#381).
+    // only after the cloud accepts it (#381). The reminder is scheduled by
+    // watchAppStatus once the app reads paused: the command can return before
+    // the pause takes effect (queued at startup), or never take effect.
     suspend fun pauseFromPrompt() {
         log.w("Pausing from the stuck tunnel prompt")
         hidePrompt()
+        reminderRequested = true
         CommandBinding.execute(CommandName.PAUSE, "local")
-        // The command can return before the pause took effect (queued at
-        // startup, or a VPN stop still in progress): remind only once it did.
-        if (!awaitPaused()) {
-            log.w("Protection did not pause, not scheduling the reminder")
-            return
-        }
-        val at = Date(System.currentTimeMillis() + REMINDER_DELAY_MS)
-        notification.show(NOTIF_STUCK_TUNNEL_REMINDER, at).onFailure {
-            log.w("Could not schedule the paused reminder".cause(it))
-        }
-    }
-
-    private suspend fun awaitPaused(): Boolean {
-        repeat(PAUSE_CHECKS) {
-            val status = app.appStatus.value
-            val paused = status == AppStatus.DEACTIVATED || status == AppStatus.PAUSED ||
-                status == AppStatus.PAUSEDPLUS
-            val tunnelUp = wgManager.getTunnels().any { it.state == Tunnel.State.UP }
-            if (paused && !tunnelUp) return true
-            delay(PAUSE_CHECK_MS)
-        }
-        return false
     }
 
     // Resuming protection cancels the reminder and allows new prompts. Only a
@@ -176,14 +158,25 @@ object StuckTunnelMonitor {
                 if (status.isWorking()) return@collect
                 val active = status.isActive()
                 if (active && !wasActive) {
+                    reminderRequested = false
                     notification.cancel(NOTIF_STUCK_TUNNEL_REMINDER)
                     synchronized(this@StuckTunnelMonitor) {
                         promptedOn.clear()
                         blockedLogged = false
                     }
+                } else if (!active && reminderRequested) {
+                    reminderRequested = false
+                    scheduleReminder()
                 }
                 wasActive = active
             }
+        }
+    }
+
+    private fun scheduleReminder() {
+        val at = Date(System.currentTimeMillis() + REMINDER_DELAY_MS)
+        notification.show(NOTIF_STUCK_TUNNEL_REMINDER, at).onFailure {
+            log.w("Could not schedule the paused reminder".cause(it))
         }
     }
 }
