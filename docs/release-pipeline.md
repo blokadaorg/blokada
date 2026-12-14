@@ -504,7 +504,10 @@ desktop app cost the 26.12.1286 ramp two days). It only decides when to ask:
   maintainer's `release`). It waits while Android is halted.
 - **Holds:** an open `release-blocker` issue in `issue-tracker` holds every
   step until it is closed. A halt is never held.
-- **Alerts:** a failed gate, a hold past 96 hours, vitals it cannot read, a
+- **Alerts:** a failed gate, a hold on a breach the sample is too small to
+  judge, a hold on crash report counts (too many, or an issue only the new
+  version has), a hold for missing evidence from 20% up once it passes 96 hours
+  (a `release-blocker` hold never alerts), vitals it cannot read, a
   ramp missing its go-live or ramp tag, a failed run or a failed
   `store-rollout.yml` dispatch opens one
   `rollout-alert` issue in `issue-tracker`, assigned to
