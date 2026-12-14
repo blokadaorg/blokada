@@ -489,11 +489,11 @@ desktop app cost the 26.12.1286 ramp two days). It only decides when to ask:
   crash below 1.09% and ANR below 0.47%, and neither both twice the previous
   version's and 0.2 points above it. From 20% up each day needs 100+ users per
   version; off 1% the days are pooled. When the rates leave the new version
-  out, crash report counts stand in; from 20% up only on days whose rates are
-  published and leave it out, so a step waits about three days for its first
-  full Play day, and a day under 100 users is never judged on counts. Counts
-  are only read when no day has full rates: one passing rated day passes the
-  step. Off 1%,
+  out, crash report counts stand in. From 20% up, every day with full rates
+  must pass; counts are read only when no day has full rates, and only for
+  days whose rates are published and leave the new version out (with no user
+  floor). A day with new-version rates under 100 users is never judged on
+  counts, so a step waits about three days for its first full Play day. Off 1%,
   a pass needs no evidence: with no rates and no usable report counts the
   step advances without an alert, resting on the device review. A
   pass that is due advances, a failure halts, anything else holds. These
