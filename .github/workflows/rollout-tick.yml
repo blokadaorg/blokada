@@ -1,0 +1,223 @@
+name: Rollout tick
+run-name: Rollout tick${{ inputs.dry_run && ' (dry run)' || '' }}
+
+# Takes the Blokada 6 ramp one step a day without anyone online: checks the
+# Play crash and ANR gate (scripts/vitals_gate.rb), then dispatches
+# store-rollout.yml to advance or halt Android and to release an approved iOS
+# version. store-rollout.yml still enforces the ladder, the approved go-live
+# and the 24 hours, so this workflow only decides when to ask.
+#
+# It replaced an agent session on a desktop that missed two ramp days when it
+# signed itself out (2026-12-12). A person is needed only when the gate fails,
+# holds too long or cannot read the vitals: then it opens or updates one
+# tracker issue labelled rollout-alert. An open tracker issue labelled
+# release-blocker holds every step until it is closed.
+#
+# Runs twice a day: scheduled runs can start late or be dropped, and a step
+# refused for being minutes short of 24 hours is taken by the second run.
+on:
+  schedule:
+    - cron: "20 13 * * *"
+    - cron: "20 19 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Decide and report only: dispatch nothing and open no issue"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rollout-tick
+  cancel-in-progress: false
+
+env:
+  DRY_RUN: ${{ inputs.dry_run == true }}
+
+jobs:
+  decide:
+    runs-on: ubuntu-latest
+    environment: release
+    timeout-minutes: 10
+    outputs:
+      android: ${{ steps.tick.outputs.android }}
+      alert: ${{ steps.tick.outputs.alert }}
+      build: ${{ steps.tick.outputs.build }}
+      report: ${{ steps.report.outputs.report }}
+    env:
+      PLAY_ROLLOUT_FASTLANE_VERSION: "2.228.0"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      # The same pin as store-rollout.yml; it also brings googleauth for the
+      # Reporting API.
+      - name: Install fastlane
+        run: sudo gem install fastlane -v "$PLAY_ROLLOUT_FASTLANE_VERSION" --no-document
+
+      - name: Decide
+        id: tick
+        env:
+          BLOKADA_GPLAY_KEY_BASE64: ${{ secrets.BLOKADA_GPLAY_KEY_BASE64 }}
+        run: make rollout-tick TICK_OUTPUT="$GITHUB_OUTPUT" TICK_REPORT="$RUNNER_TEMP/tick.md"
+
+      - name: Report
+        id: report
+        if: always()
+        run: |
+          report="$RUNNER_TEMP/tick.md"
+          [ -s "$report" ] || echo "The decision failed before it wrote a report; see the Decide step." > "$report"
+          { echo "### Rollout tick"; cat "$report"; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "report<<TICK_EOF"; cat "$report"; echo "TICK_EOF"; } >> "$GITHUB_OUTPUT"
+
+  act:
+    needs: decide
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    environment: release
+    # Two store-rollout.yml runs of up to 15 minutes each, plus finding them.
+    timeout-minutes: 45
+    permissions:
+      actions: write # dispatches store-rollout.yml
+    steps:
+      # Reads release-blocker and writes rollout-alert issues on the tracker.
+      - uses: actions/create-github-app-token@v3
+        id: app
+        with:
+          client-id: ${{ secrets.BLOKADA_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BLOKADA_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: issue-tracker
+          permission-issues: write
+
+      # A failed read counts as blocked below: it holds advances, never a halt.
+      - name: Check for a release blocker
+        id: blocker
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          set -euo pipefail
+          blockers=$(gh api 'repos/blokadaorg/issue-tracker/issues?state=open&labels=release-blocker&per_page=20' \
+            | jq -r '.[] | select(.pull_request == null) | "#\(.number) \(.title)"')
+          if [ -n "$blockers" ]; then
+            echo "blocked=true" >> "$GITHUB_OUTPUT"
+            { echo "Held by release-blocker issues:"; echo "$blockers"; } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "blocked=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Dispatches one store-rollout.yml action and waits for its result, so a
+      # refused or failed step alerts like a failed gate.
+      - name: Act
+        id: act
+        # Runs even when the token or blocker step failed, so a halt never
+        # depends on the tracker.
+        if: ${{ !cancelled() && needs.decide.result == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANDROID: ${{ needs.decide.outputs.android }}
+          BLOCKED: ${{ steps.blocker.outcome == 'success' && steps.blocker.outputs.blocked || 'true' }}
+        run: |
+          set -euo pipefail
+          failed=""
+          rollout() { # platform action
+            # The request id is in the dispatched run's name, so the tick
+            # watches its own run and never a manual one with the same action.
+            local request="tick-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$1-$2" id conclusion
+            local title="Store rollout six $1 $2 [$request]"
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "- Dry run: would dispatch \`Store rollout six $1 $2\`" >> "$GITHUB_STEP_SUMMARY"
+              return 0
+            fi
+            gh workflow run store-rollout.yml --repo "$GITHUB_REPOSITORY" --ref main \
+              -f flavor=six -f platform="$1" -f action="$2" -f request_id="$request"
+            for _ in $(seq 30); do
+              id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow store-rollout.yml --event workflow_dispatch \
+                --limit 20 --json databaseId,displayTitle \
+                --jq "[.[] | select(.displayTitle == \"$title\")][0].databaseId // empty")
+              [ -n "$id" ] && break
+              sleep 10
+            done
+            if [ -z "$id" ]; then
+              echo "- \`$title\`: dispatched, but its run never appeared" >> "$GITHUB_STEP_SUMMARY"
+              failed="$failed $1-$2"
+              return 0
+            fi
+            local url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id"
+            # The watch only waits; a polling error must not count as a
+            # failed run, so the run's own conclusion decides.
+            gh run watch "$id" --repo "$GITHUB_REPOSITORY" --interval 20 > /dev/null 2>&1 || true
+            conclusion=$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)
+            if [ "$conclusion" = "success" ]; then
+              echo "- [\`$title\`]($url): succeeded" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- [\`$title\`]($url): **${conclusion:-did not finish}**" >> "$GITHUB_STEP_SUMMARY"
+              failed="$failed $1-$2"
+            fi
+          }
+
+          # A halt never waits for a blocker: stopping is always allowed.
+          if [ "$ANDROID" = "halt" ]; then
+            rollout android halt
+          elif [ "$BLOCKED" = "true" ]; then
+            echo "- Android and iOS: held by a release-blocker issue" >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$ANDROID" = "advance" ]; then
+            rollout android advance
+          fi
+          # iOS: releases an approved version once its go-live was approved;
+          # a no-op while Apple still reviews or once it is out. Held while
+          # Android is halted, until a maintainer decides.
+          if [ "$BLOCKED" != "true" ] && [ "$ANDROID" != "halt" ] && [ "$ANDROID" != "halted" ]; then
+            rollout ios advance
+          fi
+          echo "failed=${failed# }" >> "$GITHUB_OUTPUT"
+
+      # One open rollout-alert issue at a time: a new alert comments on it.
+      - name: Alert
+        if: >-
+          ${{
+            !cancelled() && (
+              needs.decide.result != 'success' ||
+              needs.decide.outputs.alert == 'true' ||
+              steps.blocker.outcome == 'failure' ||
+              steps.act.outcome == 'failure' ||
+              steps.act.outputs.failed != ''
+            )
+          }}
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          ASSIGNEE: ${{ vars.ROLLOUT_ALERT_ASSIGNEE || 'kar' }}
+          REPORT: ${{ needs.decide.outputs.report }}
+          DECIDE: ${{ needs.decide.result }}
+          FAILED: ${{ steps.act.outputs.failed }}
+          BLOCKER: ${{ steps.blocker.outcome }}
+          BUILD: ${{ needs.decide.outputs.build }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          body=$(
+            echo "Blokada 6 rollout${BUILD:+ of build $BUILD} needs a maintainer. [Rollout tick run]($RUN_URL)"
+            echo
+            [ "$DECIDE" = "success" ] || echo "- The decision step failed ($DECIDE); nothing was ramped."
+            [ -z "$FAILED" ] || echo "- Store rollout runs that failed: $FAILED"
+            [ "$BLOCKER" != "failure" ] || echo "- The release-blocker check failed, so advances were held (a halt still runs)."
+            echo
+            echo "${REPORT:-No report.}"
+          )
+          if [ "$DRY_RUN" = "true" ]; then
+            { echo "Dry run: would alert with:"; echo; echo "$body"; } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          existing=$(gh api 'repos/blokadaorg/issue-tracker/issues?state=open&labels=rollout-alert&per_page=1' --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh api "repos/blokadaorg/issue-tracker/issues/$existing/comments" -f body="$body" > /dev/null
+            echo "Alert added to tracker issue #$existing" >> "$GITHUB_STEP_SUMMARY"
+          else
+            n=$(gh api repos/blokadaorg/issue-tracker/issues -f title="Blokada 6 rollout needs a maintainer" \
+              -f body="$body" -f 'labels[]=rollout-alert' -f "assignees[]=$ASSIGNEE" --jq .number)
+            echo "Alert opened as tracker issue #$n" >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -17,6 +17,10 @@ require "time"
 
 module RolloutPolicy
   class Refusal < StandardError; end
+  # A release the automatic ramp leaves to a person on purpose: a fraction
+  # raised off the ladder, or an iOS version promoted without a go-live or a
+  # phased release. rollout-tick.yml reports it without alerting.
+  class ByHand < Refusal; end
 
   LADDER = [0.01, 0.2, 0.5, 1.0].freeze
   MIN_STEP_SECONDS = 24 * 60 * 60
@@ -24,7 +28,7 @@ module RolloutPolicy
 
   def self.next_fraction(current)
     index = LADDER.index { |step| current && (step - current).abs < 1e-9 }
-    raise Refusal, "the rollout is at #{current.inspect}, which is not a step of #{LADDER.inspect}" if index.nil?
+    raise ByHand, "the rollout is at #{current.inspect}, which is not a step of #{LADDER.inspect}" if index.nil?
     raise Refusal, "the rollout is already complete" if index == LADDER.size - 1
 
     LADDER[index + 1]
@@ -38,8 +42,23 @@ module RolloutPolicy
   def self.authorize_play!(release, tags:, now:)
     raise Refusal, "the rollout is #{release.status}, and only an inProgress rollout can advance" unless release.status == "inProgress"
 
-    build = play_build(release)
     target = next_fraction(release.user_fraction)
+    last = last_step(release, tags: tags)
+
+    wait = MIN_STEP_SECONDS - (now - last)
+    if wait.positive?
+      raise Refusal, "the last step was at #{last.utc.iso8601}; the next is allowed in #{(wait / 3600).ceil} hour(s)"
+    end
+
+    target
+  end
+
+  # When the release reached its current step: the step's ramp tag, or the
+  # go-live for the 1% that promote set. rollout-tick.rb also uses it to pick
+  # the Play days the vitals gate judges.
+  def self.last_step(release, tags:)
+    build = play_build(release)
+    next_fraction(release.user_fraction) # refuses a fraction off the ladder
     go_live = tags.date("golive/#{build}/android")
     raise Refusal, "build #{build} has no approved Android go-live (golive/#{build}/android)" if go_live.nil?
 
@@ -48,12 +67,7 @@ module RolloutPolicy
     last = [tags.date(step_tag), current_step == 1 ? go_live : nil].compact.max
     raise Refusal, "no record of the #{current_step}% step (#{step_tag}); continue this ramp by hand" if last.nil?
 
-    wait = MIN_STEP_SECONDS - (now - last)
-    if wait.positive?
-      raise Refusal, "the last step was at #{last.utc.iso8601}; the next is allowed in #{(wait / 3600).ceil} hour(s)"
-    end
-
-    target
+    last
   end
 
   # Records the step a Blokada 6 release is about to be written at. A fraction
@@ -94,11 +108,11 @@ module RolloutPolicy
       raise Refusal, "#{version_string} carries binary #{build_version.inspect}, not #{CODE_OFFSET + build}"
     end
     if phased_state.nil?
-      raise Refusal, "#{version_string} has no phased release, so it would reach every user at once. " \
+      raise ByHand, "#{version_string} has no phased release, so it would reach every user at once. " \
                      "Use `release`, which waits for a maintainer."
     end
     if tags.date("golive/#{build}/ios").nil?
-      raise Refusal, "build #{build} has no approved iOS go-live (golive/#{build}/ios)"
+      raise ByHand, "build #{build} has no approved iOS go-live (golive/#{build}/ios)"
     end
 
     nil

@@ -286,6 +286,37 @@ check("iOS advance refuses a version with no binary") do
   ios_refused?("26.12.1100", "INACTIVE", IOS_GO_LIVE, binary: "")
 end
 
+# rollout-tick.yml reports these without alerting; any other refusal alerts.
+def refusal_class(&block)
+  block.call
+  nil
+rescue RolloutPolicy::Refusal => e
+  e.class
+end
+
+check("a fraction off the ladder is left by hand") do
+  refusal_class { advance(staged(0.3), FakeTags.new(go_live)) } == RolloutPolicy::ByHand
+end
+check("an iOS version without a go-live or phased release is left by hand") do
+  tags = FakeTags.new(IOS_GO_LIVE)
+  no_go_live = refusal_class do
+    RolloutPolicy.authorize_ios!(version_string: "26.12.1101", build_version: "669001101",
+                                 phased_state: "INACTIVE", tags: tags)
+  end
+  no_phased = refusal_class do
+    RolloutPolicy.authorize_ios!(version_string: "26.12.1100", build_version: "669001100", phased_state: nil, tags: tags)
+  end
+  no_go_live == RolloutPolicy::ByHand && no_phased == RolloutPolicy::ByHand
+end
+check("a ramp missing its go-live is not left by hand: it alerts") do
+  refusal_class { advance(staged(0.01), FakeTags.new({})) } == RolloutPolicy::Refusal
+end
+check("last_step is the go-live at 1% and the ramp tag after") do
+  at_one = RolloutPolicy.last_step(staged(0.01), tags: FakeTags.new(go_live(30)))
+  at_twenty = RolloutPolicy.last_step(staged(0.2), tags: FakeTags.new(go_live(72).merge("ramp/1100/20" => NOW - 3600)))
+  at_one == NOW - (30 * 3600) && at_twenty == NOW - 3600
+end
+
 # --- GitTags against a real git remote ---------------------------------------
 
 require "tmpdir"
