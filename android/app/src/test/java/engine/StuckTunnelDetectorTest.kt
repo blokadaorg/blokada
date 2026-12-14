@@ -25,13 +25,14 @@ class StuckTunnelDetectorTest {
     @Test
     fun blockedFromStartIsStuckAfterWindow() {
         // Measured on a device with a dead endpoint: rx stays 0, handshake
-        // retries add 148 bytes every 5 s.
+        // retries add 148 bytes every 5 s. Tx first grows after the 5 s sample.
         val result = StuckTunnelDetector().run(
-            0L to 148L, 0L to 148L, 0L to 296L, 0L to 444L, 0L to 592L, 0L to 740L
+            0L to 148L, 0L to 148L, 0L to 296L, 0L to 444L, 0L to 592L, 0L to 740L,
+            0L to 888L
         )
-        assertFalse(result[3]) // 15 s
-        assertTrue(result[4]) // 20 s
-        assertTrue(result[5])
+        assertFalse(result[4]) // 15 s unanswered
+        assertTrue(result[5]) // 20 s unanswered
+        assertTrue(result[6])
     }
 
     @Test
@@ -70,5 +71,16 @@ class StuckTunnelDetectorTest {
         assertFalse(d.sample(0L, 148L, 25_000L))
         assertFalse(d.sample(0L, 296L, 40_000L))
         assertTrue(d.sample(0L, 444L, 45_000L))
+    }
+
+    @Test
+    fun idleTimeDoesNotCountTowardsTheWindow() {
+        val d = StuckTunnelDetector()
+        val idle = d.run(*Array(13) { 111276L to 72948L }) // 0..60 s idle
+        assertTrue(idle.none { it })
+        // The first packet after idle has waited one poll at most.
+        assertFalse(d.sample(111276L, 73100L, 65_000L))
+        assertFalse(d.sample(111276L, 73250L, 75_000L))
+        assertTrue(d.sample(111276L, 73400L, 80_000L))
     }
 }

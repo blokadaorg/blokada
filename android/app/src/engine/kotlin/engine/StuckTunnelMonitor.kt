@@ -17,6 +17,7 @@ import android.content.Context
 import android.content.Intent
 import binding.AppBinding
 import binding.isActive
+import binding.isWorking
 import channel.app.AppStatus
 import com.wireguard.android.backend.Tunnel
 import kotlinx.coroutines.Dispatchers
@@ -55,12 +56,12 @@ object StuckTunnelMonitor {
     private var pollJob: Job? = null
     private var statusJob: Job? = null
 
-    // At most one prompt per network until protection is resumed.
-    @Volatile
-    private var promptedOn: NetworkDescriptor? = null
+    // Networks prompted on since protection was last resumed: at most one
+    // prompt per network, even after switching away and back.
+    private val promptedOn = mutableSetOf<NetworkDescriptor?>()
 
-    @Volatile
     private var promptShown = false
+    private var blockedLogged = false
 
     @Synchronized
     fun start() {
@@ -78,7 +79,12 @@ object StuckTunnelMonitor {
                     log.w("Could not read tunnel statistics".cause(ex))
                     continue
                 }
-                onSample(detector.sample(stats.totalRx(), stats.totalTx(), System.currentTimeMillis()))
+                val stuck = detector.sample(stats.totalRx(), stats.totalTx(), System.currentTimeMillis())
+                // Under the lock, so a sample taken before stop() cannot
+                // show a prompt after it.
+                synchronized(this@StuckTunnelMonitor) {
+                    if (isActive) onSample(stuck)
+                }
             }
         }
     }
@@ -90,6 +96,7 @@ object StuckTunnelMonitor {
         hidePrompt()
     }
 
+    // Callers hold the monitor lock.
     private fun onSample(stuck: Boolean) {
         if (!stuck) {
             hidePrompt()
@@ -99,18 +106,22 @@ object StuckTunnelMonitor {
         // Not when paused, reconfiguring or in cloud-only mode.
         if (app.appStatus.value != AppStatus.ACTIVATEDPLUS) return
         val network = ConnectivityService.getActiveNetwork()
-        if (network == promptedOn) return
-        promptedOn = network
+        if (network in promptedOn) return
 
-        notification.blockedReason(NotificationChannels.BLOCKA)?.let { reason ->
-            log.w("Tunnel passes no traffic, cannot prompt: $reason")
+        val blocked = notification.blockedReason(NotificationChannels.BLOCKA)
+        if (blocked != null) {
+            // Retried on later samples, so enabling notifications still works.
+            if (!blockedLogged) log.w("Tunnel passes no traffic, cannot prompt: $blocked")
+            blockedLogged = true
             return
         }
         log.w("Tunnel passes no traffic, offering to pause")
         notification.show(StuckTunnelNotification())
+        promptedOn.add(network)
         promptShown = true
     }
 
+    @Synchronized
     private fun hidePrompt() {
         if (!promptShown) return
         notification.cancel(StuckTunnelNotification())
@@ -128,16 +139,22 @@ object StuckTunnelMonitor {
         }
     }
 
-    // Resuming protection cancels the reminder and allows a new prompt.
+    // Resuming protection cancels the reminder and allows new prompts. Only a
+    // move from a settled inactive state counts: a gateway change passes
+    // through RECONFIGURING without a pause and must not reset the budget.
     private fun watchAppStatus() {
         if (statusJob != null) return
         statusJob = scope.launch {
             var wasActive = false
             app.appStatus.collect { status ->
+                if (status.isWorking()) return@collect
                 val active = status.isActive()
                 if (active && !wasActive) {
                     notification.cancel(NOTIF_STUCK_TUNNEL_REMINDER)
-                    promptedOn = null
+                    synchronized(this@StuckTunnelMonitor) {
+                        promptedOn.clear()
+                        blockedLogged = false
+                    }
                 }
                 wasActive = active
             }

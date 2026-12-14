@@ -265,6 +265,8 @@ private fun notificationIntId(notificationId: String): Int? {
         NOTIF_WEEKLY_REPORT -> 25
         NOTIF_ACTIVITY_LOGGING_REMINDER -> 26
         NOTIF_ACCOUNT_RESCUE -> 27
+        // Delivered as PauseTimeoutNotification, so cancel dismisses it too.
+        NOTIF_STUCK_TUNNEL_REMINDER -> 23
         else -> null
     }
 }
