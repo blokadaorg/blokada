@@ -172,8 +172,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          submodules: true
           fetch-depth: 1
+
+      # Not the whole landing-github-pages mirror: see the script. A commit
+      # from before it (an older build tag or PR head) fetches them all.
+      - name: Fetch the submodules the build needs
+        run: |
+          if [ -x .github/scripts/fetch-deps.sh ]; then .github/scripts/fetch-deps.sh
+          else git submodule update --init --depth 1; fi
 
       - uses: ./.github/actions/setup-flutter
 
@@ -205,8 +211,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          submodules: true
           fetch-depth: 1
+
+      # Not the whole landing-github-pages mirror: see the script. A commit
+      # from before it (an older build tag or PR head) fetches them all.
+      - name: Fetch the submodules the build needs
+        run: |
+          if [ -x .github/scripts/fetch-deps.sh ]; then .github/scripts/fetch-deps.sh
+          else git submodule update --init --depth 1; fi
 
       - uses: ./.github/actions/setup-flutter
 
@@ -246,8 +258,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          submodules: true
           fetch-depth: 1
+
+      # Not the whole landing-github-pages mirror: see the script. A commit
+      # from before it (an older build tag or PR head) fetches them all.
+      - name: Fetch the submodules the build needs
+        run: |
+          if [ -x .github/scripts/fetch-deps.sh ]; then .github/scripts/fetch-deps.sh
+          else git submodule update --init --depth 1; fi
 
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_27.0.app
@@ -283,8 +301,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          submodules: true
           fetch-depth: 1
+
+      # Not the whole landing-github-pages mirror: see the script. A commit
+      # from before it (an older build tag or PR head) fetches them all.
+      - name: Fetch the submodules the build needs
+        run: |
+          if [ -x .github/scripts/fetch-deps.sh ]; then .github/scripts/fetch-deps.sh
+          else git submodule update --init --depth 1; fi
 
       - uses: ./.github/actions/setup-flutter
 
