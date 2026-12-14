@@ -38,8 +38,23 @@ module RolloutPolicy
   def self.authorize_play!(release, tags:, now:)
     raise Refusal, "the rollout is #{release.status}, and only an inProgress rollout can advance" unless release.status == "inProgress"
 
-    build = play_build(release)
     target = next_fraction(release.user_fraction)
+    last = last_step(release, tags: tags)
+
+    wait = MIN_STEP_SECONDS - (now - last)
+    if wait.positive?
+      raise Refusal, "the last step was at #{last.utc.iso8601}; the next is allowed in #{(wait / 3600).ceil} hour(s)"
+    end
+
+    target
+  end
+
+  # When the release reached its current step: the step's ramp tag, or the
+  # go-live for the 1% that promote set. rollout-tick.rb also uses it to pick
+  # the Play days the vitals gate judges.
+  def self.last_step(release, tags:)
+    build = play_build(release)
+    next_fraction(release.user_fraction) # refuses a fraction off the ladder
     go_live = tags.date("golive/#{build}/android")
     raise Refusal, "build #{build} has no approved Android go-live (golive/#{build}/android)" if go_live.nil?
 
@@ -48,12 +63,7 @@ module RolloutPolicy
     last = [tags.date(step_tag), current_step == 1 ? go_live : nil].compact.max
     raise Refusal, "no record of the #{current_step}% step (#{step_tag}); continue this ramp by hand" if last.nil?
 
-    wait = MIN_STEP_SECONDS - (now - last)
-    if wait.positive?
-      raise Refusal, "the last step was at #{last.utc.iso8601}; the next is allowed in #{(wait / 3600).ceil} hour(s)"
-    end
-
-    target
+    last
   end
 
   # Records the step a Blokada 6 release is about to be written at. A fraction

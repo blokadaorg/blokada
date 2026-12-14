@@ -63,6 +63,7 @@ test-scripts:
 	./scripts/test-version.sh
 	./scripts/test-release-state.rb
 	./scripts/test-store-rollout.rb
+	./scripts/test-vitals-gate.rb
 	./scripts/test-device-review-publish.py
 
 # Build everything from scratch
@@ -351,6 +352,14 @@ gplay-key-unpack:
 	    exit 1; \
 	fi
 	@echo "$$BLOKADA_GPLAY_KEY_BASE64" | base64 --decode > blokada-gplay.json
+
+# Decide the day's Blokada 6 Play ramp action (rollout-tick.yml). Reads only;
+# writes android=advance|halt|none and alert=true|false to TICK_OUTPUT and the
+# report to TICK_REPORT.
+rollout-tick:
+	$(MAKE) gplay-key-unpack
+	./scripts/rollout-tick.rb --json-key blokada-gplay.json --output "$(TICK_OUTPUT)" --report "$(TICK_REPORT)"; \
+	status=$$?; $(MAKE) gplay-key-clean; exit $$status
 
 # Clean up after unpacking Google Play key
 gplay-key-clean:

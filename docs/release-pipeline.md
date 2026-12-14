@@ -471,6 +471,36 @@ settings before relying on this workflow or on `public_release: true`.
 Self-review stays allowed, so a maintainer can approve a run they dispatched;
 an automation that dispatches these workflows never approves one.
 
+#### `rollout-tick.yml`: the daily ramp
+
+Runs at 13:20 and 19:20 UTC and dispatches `store-rollout.yml` for Blokada 6,
+so the ramp no longer depends on an agent session being up (a signed-out
+desktop app cost the 26.12.1286 ramp two days). It only decides when to ask:
+`advance` still enforces the ladder, the go-live and the 24 hours.
+
+- **Android:** `scripts/rollout-tick.rb` reads the production track and the
+  Play Developer Reporting API (`scripts/play_vitals.rb`), and
+  `scripts/vitals_gate.rb` judges the days since the last step: user-perceived
+  crash below 1.09% and ANR below 0.47%, and neither both twice the previous
+  version's and 0.2 points above it. From 20% up each day needs 100+ users per
+  version; off 1% the days are pooled. When the rates leave the new version
+  out, crash report counts stand in. A pass that is due advances, a failure
+  halts, anything else holds. These modules are the one copy of the rules.
+- **iOS:** `advance` every run. It releases an approved, phased version whose
+  go-live was approved, and is a no-op while Apple still reviews.
+- **Holds:** an open `release-blocker` issue in `issue-tracker` holds every
+  step until it is closed. A halt is never held.
+- **Alerts:** a failed gate, a hold past 72 hours, vitals it cannot read, a
+  failed run or a failed `store-rollout.yml` dispatch opens one
+  `rollout-alert` issue in `issue-tracker`, assigned to
+  `vars.ROLLOUT_ALERT_ASSIGNEE` (default `kar`); later alerts comment on it.
+
+The release key's service account needs *View app information* in Play
+Console and the Reporting API enabled in its Google Cloud project. Without
+them the step off 1% still advances (with an alert) and every later step
+holds. A manual run defaults to `dry_run`, which reports the decision and
+dispatches nothing.
+
 ### Workflow D — `device-review.yml`
 
 Reviews a release candidate on the CI iPhone before it is promoted; the
