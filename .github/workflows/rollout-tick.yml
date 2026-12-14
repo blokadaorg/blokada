@@ -204,7 +204,7 @@ jobs:
             echo
             [ "$DECIDE" = "success" ] || echo "- The decision step failed ($DECIDE); nothing was ramped."
             [ -z "$FAILED" ] || echo "- Store rollout runs that failed: $FAILED"
-            [ "$BLOCKER" != "failure" ] || echo "- The release-blocker check failed, so no step was taken."
+            [ "$BLOCKER" != "failure" ] || echo "- The release-blocker check failed, so advances were held (a halt still runs)."
             echo
             echo "${REPORT:-No report.}"
           )
