@@ -189,9 +189,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          submodules: true
           ref: ${{ needs.resolve.outputs.sha }}
           persist-credentials: false
+
+      # Only the submodules builds read: landing-github-pages is a
+      # 700 MB blocklist mirror nothing here uses, and its fetch is
+      # the checkout step most likely to be cut off.
+      - name: Fetch the submodules the build needs
+        run: git submodule update --init --depth 1 deps/translate deps/wireguard-apple
 
       - uses: actions/download-artifact@v8
         with:

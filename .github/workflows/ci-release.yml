@@ -122,8 +122,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          submodules: true
           fetch-depth: 1
+
+      # Only the submodules builds read: landing-github-pages is a
+      # 700 MB blocklist mirror nothing here uses, and its fetch is
+      # the checkout step most likely to be cut off.
+      - name: Fetch the submodules the build needs
+        run: git submodule update --init --depth 1 deps/translate deps/wireguard-apple
 
       - uses: ./.github/actions/setup-flutter
 
@@ -185,8 +190,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          submodules: true
           fetch-depth: 1
+
+      # Only the submodules builds read: landing-github-pages is a
+      # 700 MB blocklist mirror nothing here uses, and its fetch is
+      # the checkout step most likely to be cut off.
+      - name: Fetch the submodules the build needs
+        run: git submodule update --init --depth 1 deps/translate deps/wireguard-apple
 
       # Pinned rather than left at the image default: the SDK an app links
       # against changes how iOS treats it at runtime, so it moves on purpose.

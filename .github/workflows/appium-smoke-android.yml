@@ -111,11 +111,16 @@ jobs:
 
       - uses: actions/checkout@v7
         with:
-          submodules: true
           fetch-depth: 1
           # Nothing here pushes; keep the token off the disk the specs run on.
           persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      # Only the submodules builds read: landing-github-pages is a
+      # 700 MB blocklist mirror nothing here uses, and its fetch is
+      # the checkout step most likely to be cut off.
+      - name: Fetch the submodules the build needs
+        run: git submodule update --init --depth 1 deps/translate deps/wireguard-apple
 
       - uses: ./.github/actions/setup-flutter
 
