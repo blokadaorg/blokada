@@ -78,7 +78,8 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     environment: release
-    timeout-minutes: 30
+    # Two store-rollout.yml runs of up to 15 minutes each, plus finding them.
+    timeout-minutes: 45
     permissions:
       actions: write # dispatches store-rollout.yml
     steps:
@@ -92,8 +93,10 @@ jobs:
           repositories: issue-tracker
           permission-issues: write
 
+      # A failed read counts as blocked below: it holds advances, never a halt.
       - name: Check for a release blocker
         id: blocker
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
@@ -111,27 +114,34 @@ jobs:
       # refused or failed step alerts like a failed gate.
       - name: Act
         id: act
-        if: ${{ needs.decide.result == 'success' }}
+        # Runs even when the token or blocker step failed, so a halt never
+        # depends on the tracker.
+        if: ${{ !cancelled() && needs.decide.result == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
           ANDROID: ${{ needs.decide.outputs.android }}
-          BLOCKED: ${{ steps.blocker.outputs.blocked }}
+          BLOCKED: ${{ steps.blocker.outcome == 'success' && steps.blocker.outputs.blocked || 'true' }}
         run: |
           set -euo pipefail
           failed=""
           rollout() { # platform action
-            local title="Store rollout six $1 $2" since id
-            since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+            local title="Store rollout six $1 $2" before id conclusion
+            # The runs that already exist, so the new one is told apart from
+            # a manual run with the same title.
+            before=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow store-rollout.yml --limit 50 \
+              --json databaseId --jq '[.[].databaseId]')
             if [ "$DRY_RUN" = "true" ]; then
               echo "- Dry run: would dispatch \`$title\`" >> "$GITHUB_STEP_SUMMARY"
               return 0
             fi
             gh workflow run store-rollout.yml --repo "$GITHUB_REPOSITORY" --ref main \
               -f flavor=six -f platform="$1" -f action="$2"
+            # The oldest new run with this title is ours: it was dispatched
+            # before any later one.
             for _ in $(seq 30); do
               id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow store-rollout.yml --event workflow_dispatch \
-                --limit 10 --json databaseId,displayTitle,createdAt \
-                --jq "[.[] | select(.displayTitle == \"$title\" and .createdAt >= \"$since\")][0].databaseId // empty")
+                --limit 20 --json databaseId,displayTitle \
+                --jq "[.[] | select(.displayTitle == \"$title\") | .databaseId | select(IN(${before}[]) | not)] | min // empty")
               [ -n "$id" ] && break
               sleep 10
             done
@@ -141,10 +151,14 @@ jobs:
               return 0
             fi
             local url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id"
-            if gh run watch "$id" --repo "$GITHUB_REPOSITORY" --interval 20 --exit-status > /dev/null; then
+            # The watch only waits; a polling error must not count as a
+            # failed run, so the run's own conclusion decides.
+            gh run watch "$id" --repo "$GITHUB_REPOSITORY" --interval 20 > /dev/null 2>&1 || true
+            conclusion=$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)
+            if [ "$conclusion" = "success" ]; then
               echo "- [\`$title\`]($url): succeeded" >> "$GITHUB_STEP_SUMMARY"
             else
-              echo "- [\`$title\`]($url): **failed**" >> "$GITHUB_STEP_SUMMARY"
+              echo "- [\`$title\`]($url): **${conclusion:-did not finish}**" >> "$GITHUB_STEP_SUMMARY"
               failed="$failed $1-$2"
             fi
           }
@@ -158,8 +172,9 @@ jobs:
             rollout android advance
           fi
           # iOS: releases an approved version once its go-live was approved;
-          # a no-op while Apple still reviews or once it is out.
-          if [ "$BLOCKED" != "true" ] && [ "$ANDROID" != "halt" ]; then
+          # a no-op while Apple still reviews or once it is out. Held while
+          # Android is halted, until a maintainer decides.
+          if [ "$BLOCKED" != "true" ] && [ "$ANDROID" != "halt" ] && [ "$ANDROID" != "halted" ]; then
             rollout ios advance
           fi
           echo "failed=${failed# }" >> "$GITHUB_OUTPUT"
@@ -171,6 +186,7 @@ jobs:
             !cancelled() && (
               needs.decide.result != 'success' ||
               needs.decide.outputs.alert == 'true' ||
+              steps.blocker.outcome == 'failure' ||
               steps.act.outcome == 'failure' ||
               steps.act.outputs.failed != ''
             )
@@ -181,6 +197,7 @@ jobs:
           REPORT: ${{ needs.decide.outputs.report }}
           DECIDE: ${{ needs.decide.result }}
           FAILED: ${{ steps.act.outputs.failed }}
+          BLOCKER: ${{ steps.blocker.outcome }}
           BUILD: ${{ needs.decide.outputs.build }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -190,6 +207,7 @@ jobs:
             echo
             [ "$DECIDE" = "success" ] || echo "- The decision step failed ($DECIDE); nothing was ramped."
             [ -z "$FAILED" ] || echo "- Store rollout runs that failed: $FAILED"
+            [ "$BLOCKER" != "failure" ] || echo "- The release-blocker check failed, so no step was taken."
             echo
             echo "${REPORT:-No report.}"
           )

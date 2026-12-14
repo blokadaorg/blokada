@@ -92,8 +92,11 @@ check("20%: a day under 100 users does not count, and with no fallback the step 
   r.kind == :hold && !r.escalate
 end
 
-check("20%: still holding 72 hours after the step escalates") do
-  r = judge(vitals, step: 20, now: STEP + (72 * 3600))
+check("20%: still holding 96 hours after the step escalates") do
+  r = judge(vitals, step: 20, now: STEP + (95 * 3600))
+  next false if r.escalate
+
+  r = judge(vitals, step: 20, now: STEP + (96 * 3600))
   r.kind == :hold && r.escalate
 end
 
@@ -131,13 +134,13 @@ check("fallback: counts within the limit and known issues pass") do
 end
 
 check("fallback: an issue seen only on the new version holds and escalates") do
-  v = vitals(errors: [OLD_ONLY, err("2026-12-13", NEW, "fresh", 1), err("2026-12-12", PREV, "known", 40)])
+  v = vitals(errors: [OLD_ONLY, err("2026-12-12", NEW, "fresh", 1), err("2026-12-12", PREV, "known", 40)])
   r = judge(v, step: 20)
   r.kind == :hold && r.escalate && r.reason.include?("fresh")
 end
 
 check("fallback: an issue counts as known only with reports on an older version") do
-  v = vitals(errors: [OLD_ONLY, err("2026-12-13", NEW, "x", 1), err("2026-12-12", PREV, "x", 0)])
+  v = vitals(errors: [OLD_ONLY, err("2026-12-12", NEW, "x", 1), err("2026-12-12", PREV, "x", 0)])
   judge(v, step: 20).kind == :hold
 end
 
@@ -159,6 +162,18 @@ check("fallback: untrusted when every reported version has rates") do
   judge(v, step: 1).pass? # no result off 1% is a pass
 end
 
+check("fallback: from 20% up, a day whose rates are not out yet is waited for, not judged on counts") do
+  # Errors run a day ahead of rates: 12-13 has counts but no rates yet.
+  v = vitals(errors: [OLD_ONLY, err("2026-12-13", NEW, "known", 1), err("2026-12-13", PREV, "known", 40)])
+  r = judge(v, step: 20)
+  r.kind == :hold && !r.escalate
+end
+
+check("fallback: off 1% the counts may run ahead of the rates") do
+  v = vitals(errors: [OLD_ONLY, err("2026-12-13", NEW, "fresh", 1), err("2026-12-12", PREV, "known", 40)])
+  judge(v, step: 1).kind == :hold # the new issue on 12-13 is seen
+end
+
 check("fallback: reports before the last step are ignored") do
   v = vitals(errors: [OLD_ONLY, err("2026-12-11", NEW, "fresh", 9)])
   judge(v, step: 1).pass?
@@ -169,10 +184,9 @@ check("unavailable vitals pass off 1% but alert") do
   r.pass? && r.escalate
 end
 
-check("unavailable vitals hold from 20% up and alert after 72 hours") do
-  a = VitalsGate.unavailable("HTTP 403", step_pct: 20, last_step: STEP, now: STEP + 3600)
-  b = VitalsGate.unavailable("HTTP 403", step_pct: 20, last_step: STEP, now: STEP + (72 * 3600))
-  a.kind == :hold && !a.escalate && b.kind == :hold && b.escalate
+check("unavailable vitals hold from 20% up and alert at once") do
+  r = VitalsGate.unavailable("HTTP 403", step_pct: 20, last_step: STEP, now: STEP + 3600)
+  r.kind == :hold && r.escalate
 end
 
 # PlayVitals parsing, with a fake API.

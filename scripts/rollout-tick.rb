@@ -6,7 +6,7 @@
 # store-rollout.yml, which enforces the ladder, the go-live and the 24 hours
 # again before it writes anything.
 #
-# Writes to --output (GITHUB_OUTPUT): android=advance|halt|none, alert=true
+# Writes to --output (GITHUB_OUTPUT): android=advance|halt|halted|none, alert=true
 # when a person must look, and build. Writes the report to --report.
 # Fails closed: an error exits non-zero, and the workflow alerts on it.
 
@@ -56,22 +56,26 @@ begin
 end
 
 now = Time.now.utc
-staged = releases.find { |r| [PlayRollout::IN_PROGRESS, PlayRollout::HALTED].include?(r.status) }
+staged = releases.find { |r| r.status == PlayRollout::IN_PROGRESS } ||
+         releases.find { |r| r.status == PlayRollout::HALTED }
 if staged.nil?
   finish(options, android: "none", alert: false, lines: ["Blokada 6 Android: no staged rollout on #{TRACK}; nothing to ramp."])
 end
 build = RolloutPolicy.play_build(staged)
 where = "Blokada 6 Android build #{build}, #{PlayRollout.describe([staged])}"
 if staged.status == PlayRollout::HALTED
-  # Halting already alerted; resuming is a maintainer's call.
-  finish(options, android: "none", alert: false, build: build, lines: ["#{where}: halted, waiting for a maintainer."])
+  # Halting already alerted; resuming is a maintainer's call. iOS waits too.
+  finish(options, android: "halted", alert: false, build: build, lines: ["#{where}: halted, waiting for a maintainer."])
 end
 
 begin
   last = RolloutPolicy.last_step(staged, tags: RolloutPolicy::GitTags.new)
+rescue RolloutPolicy::ByHand => e
+  # A raise off the ladder: the rest of this ramp is by hand.
+  finish(options, android: "none", alert: false, build: build, lines: ["#{where}: ramped by hand (#{e.message})."])
 rescue RolloutPolicy::Refusal => e
-  # Off the ladder, or a ramp without its records: this ramp is by hand.
-  finish(options, android: "none", alert: false, build: build, lines: ["#{where}: not ramped automatically (#{e.message})."])
+  # A missing go-live or ramp record stalls the ramp until someone looks.
+  finish(options, android: "none", alert: true, build: build, lines: ["#{where}: cannot ramp (#{e.message})."])
 end
 
 previous = releases.find { |r| r.status == PlayRollout::COMPLETED }&.version_codes&.first

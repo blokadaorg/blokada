@@ -16,7 +16,9 @@ module VitalsGate
   RATIO = 2            # a rate at least twice the previous version's ...
   MARGIN = 0.002       # ... and at least this much above it is a regression
   MIN_USERS = 100      # per version and day, from 20% up
-  ESCALATE_AFTER = 72 * 60 * 60
+  # A step's first full Play day publishes its rates about three days after
+  # the step, so 72 hours would alert on a healthy ramp.
+  ESCALATE_AFTER = 96 * 60 * 60
   ZONE = "America/Los_Angeles" # Play's DAILY days
 
   # kind is :pass, :fail (halt the rollout) or :hold (take no step).
@@ -33,14 +35,15 @@ module VitalsGate
   # What to do when the vitals could not be read at all. Off 1% Play usually
   # has nothing for a version with about 10 users a day, so holding there
   # would stall every release at 1%.
-  def self.unavailable(error, step_pct:, last_step:, now:)
+  def self.unavailable(error, step_pct:, last_step: nil, now: nil)
     # Still alert: a broken read must be fixed before the step off 20%.
     if step_pct == 1
       return Verdict.new(kind: :pass, escalate: true,
                          reason: "vitals unavailable (#{error}); the step off 1% rests on the review and new bugs")
     end
 
-    hold("vitals unavailable (#{error})", escalate: now - last_step >= ESCALATE_AFTER)
+    # A broken read will not heal by waiting, so it alerts at once.
+    hold("vitals unavailable (#{error})", escalate: true)
   end
 
   # vitals: the play_vitals_get hash (string keys). Codes are full Play
@@ -123,7 +126,12 @@ module VitalsGate
     fresh = vitals.fetch("freshness")
     err_end = fresh.dig("errors", "latest_data_date")
     rate_end = [fresh.dig("crash", "latest_data_date"), fresh.dig("anr", "latest_data_date")].compact.min
-    window = days.select { |d| err_end && d <= err_end }
+    # From 20% up the new version has the traffic for rates, so the counts
+    # only stand in on days Play published rates for and left it out. A day
+    # whose rates are still to come is waited for: judging it on counts would
+    # pass the step before the rate limits ever saw it.
+    last_day = step_pct == 1 ? err_end : [err_end, rate_end].compact.min
+    window = days.select { |d| last_day && d <= last_day }
     return nil if window.empty? || rate_end.nil?
 
     rated = (vitals["rows"] || []).to_set { |r| [r["date"], r["version_code"].to_s] }

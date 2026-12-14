@@ -17,6 +17,10 @@ require "time"
 
 module RolloutPolicy
   class Refusal < StandardError; end
+  # A release the automatic ramp leaves to a person on purpose: a fraction
+  # raised off the ladder, or an iOS version promoted without a go-live or a
+  # phased release. rollout-tick.yml reports it without alerting.
+  class ByHand < Refusal; end
 
   LADDER = [0.01, 0.2, 0.5, 1.0].freeze
   MIN_STEP_SECONDS = 24 * 60 * 60
@@ -24,7 +28,7 @@ module RolloutPolicy
 
   def self.next_fraction(current)
     index = LADDER.index { |step| current && (step - current).abs < 1e-9 }
-    raise Refusal, "the rollout is at #{current.inspect}, which is not a step of #{LADDER.inspect}" if index.nil?
+    raise ByHand, "the rollout is at #{current.inspect}, which is not a step of #{LADDER.inspect}" if index.nil?
     raise Refusal, "the rollout is already complete" if index == LADDER.size - 1
 
     LADDER[index + 1]
@@ -104,11 +108,11 @@ module RolloutPolicy
       raise Refusal, "#{version_string} carries binary #{build_version.inspect}, not #{CODE_OFFSET + build}"
     end
     if phased_state.nil?
-      raise Refusal, "#{version_string} has no phased release, so it would reach every user at once. " \
+      raise ByHand, "#{version_string} has no phased release, so it would reach every user at once. " \
                      "Use `release`, which waits for a maintainer."
     end
     if tags.date("golive/#{build}/ios").nil?
-      raise Refusal, "build #{build} has no approved iOS go-live (golive/#{build}/ios)"
+      raise ByHand, "build #{build} has no approved iOS go-live (golive/#{build}/ios)"
     end
 
     nil

@@ -484,20 +484,29 @@ desktop app cost the 26.12.1286 ramp two days). It only decides when to ask:
   crash below 1.09% and ANR below 0.47%, and neither both twice the previous
   version's and 0.2 points above it. From 20% up each day needs 100+ users per
   version; off 1% the days are pooled. When the rates leave the new version
-  out, crash report counts stand in. A pass that is due advances, a failure
-  halts, anything else holds. These modules are the one copy of the rules.
+  out, crash report counts stand in; from 20% up only on days whose rates are
+  published, so a step waits about three days for its first full Play day. A
+  pass that is due advances, a failure halts, anything else holds. These
+  modules are the one copy of the rules.
 - **iOS:** `advance` every run. It releases an approved, phased version whose
-  go-live was approved, and is a no-op while Apple still reviews.
+  go-live was approved, and is a no-op while Apple still reviews and for a
+  version promoted without a go-live or a phased release (those stay a
+  maintainer's `release`). It waits while Android is halted.
 - **Holds:** an open `release-blocker` issue in `issue-tracker` holds every
   step until it is closed. A halt is never held.
-- **Alerts:** a failed gate, a hold past 72 hours, vitals it cannot read, a
-  failed run or a failed `store-rollout.yml` dispatch opens one
+- **Alerts:** a failed gate, a hold past 96 hours, vitals it cannot read, a
+  ramp missing its go-live or ramp tag, a failed run or a failed
+  `store-rollout.yml` dispatch opens one
   `rollout-alert` issue in `issue-tracker`, assigned to
   `vars.ROLLOUT_ALERT_ASSIGNEE` (default `kar`); later alerts comment on it.
 
+Before the first scheduled run, create the `release-blocker` and
+`rollout-alert` labels in `issue-tracker`: without `release-blocker` no issue
+can hold the ramp.
+
 The release key's service account needs *View app information* in Play
 Console and the Reporting API enabled in its Google Cloud project. Without
-them the step off 1% still advances (with an alert) and every later step
+them every run alerts; the step off 1% still advances and every later step
 holds. A manual run defaults to `dry_run`, which reports the decision and
 dispatches nothing.
 

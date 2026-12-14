@@ -440,6 +440,11 @@ platform :ios do
                                      build_version: version.build&.version,
                                      phased_state: phased&.phased_release_state,
                                      tags: RolloutPolicy::GitTags.new)
+      rescue RolloutPolicy::ByHand => e
+        # Promoted without a go-live or without a phased release: releasing
+        # it is a maintainer's `release`, and the daily tick must not alert.
+        CiAnnotation.summary("#{bundle_id}: not released automatically, #{e.message}")
+        next
       rescue RolloutPolicy::Refusal => e
         CiAnnotation.error(title: "Cannot advance #{bundle_id}", message: e.message)
         UI.user_error!("#{bundle_id}: #{e.message}")
