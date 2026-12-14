@@ -685,4 +685,206 @@ void main() {
       });
     });
   });
+
+  group("pauseAppLocalFirst", () {
+    // Registers the doubles a local-first pause needs; returns the scheduler
+    // so tests can run the cloud pause job it was handed.
+    Future<MockScheduler> setUpPlus(
+      Marker m,
+      MockAppStore app,
+      MockDeviceStore device,
+      MockPlusActor plus,
+    ) async {
+      when(app.conditions).thenReturn(AppStatusStrategy(accountIsPlus: true));
+      Core.register<AppStore>(app);
+      Core.register<DeviceStore>(device);
+      Core.register<PlusActor>(plus);
+      final timer = MockScheduler();
+      Core.register<Scheduler>(timer);
+      final ping = MockBlockawebPingValue();
+      Core.register<BlockawebPingValue>(ping);
+      Core.register<Persistence>(Persistence(isSecure: false));
+      Core.register<PendingCloudPauseValue>(PendingCloudPauseValue());
+      // Persistence outlives a test; start from no pending pause.
+      await Core.get<PendingCloudPauseValue>().change(m, false);
+      return timer;
+    }
+
+    Job lastJob(MockScheduler timer) =>
+        verify(timer.addOrUpdate(captureAny, immediate: anyNamed("immediate"))).captured.last
+            as Job;
+
+    test("pausesTheAppBeforeStoppingTheVpnAndLeavesTheCloudToAJob", () async {
+      await withTrace((m) async {
+        final app = MockAppStore();
+        final device = MockDeviceStore();
+        final plus = MockPlusActor();
+        final timer = await setUpPlus(m, app, device, plus);
+
+        await AppStartStore().pauseAppLocalFirst(m);
+
+        // Paused first: a VPN-down status with the cloud on would restart Plus.
+        verifyInOrder([app.appPaused(true, m), plus.reactToAppPause(false, m)]);
+        verifyNever(app.reconfiguring(any));
+        verifyNever(device.setCloudEnabled(any, any, pauseDuration: anyNamed("pauseDuration")));
+        expect(lastJob(timer).name, "app:cloudPause");
+        expect(await Core.get<PendingCloudPauseValue>().now(), isTrue);
+      });
+    });
+
+    test("cloudJobRetriesUntilThePauseLands", () async {
+      await withTrace((m) async {
+        final app = MockAppStore();
+        final device = MockDeviceStore();
+        final plus = MockPlusActor();
+        final timer = await setUpPlus(m, app, device, plus);
+        final subject = AppStartStore();
+        await subject.pauseAppLocalFirst(m);
+        final job = lastJob(timer);
+
+        when(device.setCloudEnabled(any, false)).thenThrow(Exception("captive portal"));
+        expect(await job.callback(m), isFalse);
+        expect(lastJob(timer).name, "app:cloudPause"); // rescheduled
+        expect(await Core.get<PendingCloudPauseValue>().now(), isTrue);
+
+        when(device.setCloudEnabled(any, false)).thenAnswer((_) async {});
+        await job.callback(m);
+        expect(await Core.get<PendingCloudPauseValue>().now(), isFalse);
+        verifyNever(timer.addOrUpdate(any, immediate: anyNamed("immediate")));
+      });
+    });
+
+    test("anotherPauseWhilePendingDoesNotUndoIt", () async {
+      await withTrace((m) async {
+        final app = MockAppStore();
+        final device = MockDeviceStore();
+        final plus = MockPlusActor();
+        await setUpPlus(m, app, device, plus);
+        final subject = AppStartStore();
+        await subject.pauseAppLocalFirst(m);
+        when(device.setCloudEnabled(any, false)).thenThrow(Exception("offline"));
+
+        await subject.pauseAppIndefinitely(m);
+        await subject.pauseAppUntil(const Duration(minutes: 5), m);
+
+        verifyNever(app.appPaused(false, any));
+        verifyNever(device.setCloudEnabled(any, false, pauseDuration: anyNamed("pauseDuration")));
+      });
+    });
+
+    test("unpauseStopsTheCloudJobAndClearsThePending", () async {
+      await withTrace((m) async {
+        final app = MockAppStore();
+        final device = MockDeviceStore();
+        final plus = MockPlusActor();
+        final timer = await setUpPlus(m, app, device, plus);
+        final perm = MockPlatformPermActor();
+        when(perm.isPrivateDnsEnabledFor(any)).thenAnswer((_) => true);
+        Core.register<PlatformPermActor>(perm);
+        final account = MockAccountStore();
+        when(account.type).thenAnswer((_) => AccountType.plus);
+        Core.register<AccountStore>(account);
+        Core.register<StageStore>(MockStageStore());
+        final subject = AppStartStore();
+        await subject.pauseAppLocalFirst(m);
+
+        await subject.unpauseApp(m);
+
+        verify(timer.stop(m, "app:cloudPause")).called(1);
+        verify(app.appPaused(false, m)).called(1);
+        expect(await Core.get<PendingCloudPauseValue>().now(), isFalse);
+      });
+    });
+
+    test("restartWithAPendingPauseStaysPaused", () async {
+      await withTrace((m) async {
+        final app = MockAppStore();
+        final device = MockDeviceStore();
+        final plus = MockPlusActor();
+        final timer = await setUpPlus(m, app, device, plus);
+        await Core.get<PendingCloudPauseValue>().change(m, true);
+
+        await AppStartStore().startApp(m);
+
+        verifyInOrder([app.appPaused(true, m), app.initStarted(m)]);
+        expect(lastJob(timer).name, "app:cloudPause");
+      });
+    });
+
+    test("startWithNothingSavedLoadsTheFlagAndStarts", () async {
+      await withTrace((m) async {
+        final app = MockAppStore();
+        final device = MockDeviceStore();
+        final plus = MockPlusActor();
+        when(app.conditions).thenReturn(AppStatusStrategy(accountIsPlus: true));
+        Core.register<AppStore>(app);
+        Core.register<DeviceStore>(device);
+        Core.register<PlusActor>(plus);
+        final timer = MockScheduler();
+        Core.register<Scheduler>(timer);
+        Core.register<Persistence>(Persistence(isSecure: false));
+        // A fresh value never read or written yet, as on a cold start.
+        Core.register<PendingCloudPauseValue>(PendingCloudPauseValue());
+
+        await AppStartStore().startApp(m).timeout(const Duration(seconds: 5));
+
+        verify(app.initStarted(m)).called(1);
+        verifyNever(app.appPaused(any, any));
+        verifyNever(timer.addOrUpdate(any, immediate: anyNamed("immediate")));
+      });
+    });
+
+    test("autoStartAfterARestartWithAPendingPauseStaysPaused", () async {
+      await withTrace((m) async {
+        Core.register(CurrentModalValue());
+        final app = MockAppStore();
+        final device = MockDeviceStore();
+        final plus = MockPlusActor();
+        final timer = await setUpPlus(m, app, device, plus);
+        var conditions = AppStatusStrategy(
+          accountIsCloud: true,
+          accountIsPlus: true,
+          cloudPermEnabled: false,
+          cloudPermCheckSettled: true,
+        );
+        when(app.conditions).thenAnswer((_) => conditions);
+        when(app.status).thenReturn(AppStatus.deactivated);
+        // The cloud never heard of the pause.
+        when(device.cloudEnabled).thenReturn(true);
+        final account = MockAccountStore();
+        when(account.type).thenReturn(AccountType.plus);
+        Core.register<AccountStore>(account);
+        final stage = MockStageStore();
+        when(stage.route).thenReturn(StageRouteState.init().newFg());
+        Core.register<StageStore>(stage);
+        await Core.get<PendingCloudPauseValue>().change(m, true);
+
+        // Private DNS checks out at startup, before startApp ran.
+        final subject = AppStartStore();
+        conditions = conditions.update(cloudPermEnabled: true);
+        await subject.onAppStatus(m);
+        final autoStart = lastJob(timer);
+        expect(autoStart.name, "app:autoStart");
+
+        expect(await autoStart.callback(m), isFalse);
+        verifyNever(plus.reactToAppPause(true, any));
+        verifyNever(app.appPaused(false, any));
+      });
+    });
+
+    test("fallsBackToTheNormalPauseWithoutPlus", () async {
+      await withTrace((m) async {
+        final app = MockAppStore();
+        final device = MockDeviceStore();
+        final plus = MockPlusActor();
+        await setUpPlus(m, app, device, plus);
+        when(app.conditions).thenReturn(AppStatusStrategy(accountIsPlus: false));
+
+        await AppStartStore().pauseAppLocalFirst(m);
+
+        verify(device.setCloudEnabled(m, false, pauseDuration: null)).called(1);
+        expect(await Core.get<PendingCloudPauseValue>().now(), isFalse);
+      });
+    });
+  });
 }
