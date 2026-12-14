@@ -174,11 +174,9 @@ jobs:
         with:
           fetch-depth: 1
 
-      # Only the submodules builds read: landing-github-pages is a
-      # 700 MB blocklist mirror nothing here uses, and its fetch is
-      # the checkout step most likely to be cut off.
+      # Not the whole landing-github-pages mirror: see the script.
       - name: Fetch the submodules the build needs
-        run: git submodule update --init --depth 1 deps/translate deps/wireguard-apple
+        run: .github/scripts/fetch-deps.sh
 
       - uses: ./.github/actions/setup-flutter
 
@@ -212,11 +210,9 @@ jobs:
         with:
           fetch-depth: 1
 
-      # Only the submodules builds read: landing-github-pages is a
-      # 700 MB blocklist mirror nothing here uses, and its fetch is
-      # the checkout step most likely to be cut off.
+      # Not the whole landing-github-pages mirror: see the script.
       - name: Fetch the submodules the build needs
-        run: git submodule update --init --depth 1 deps/translate deps/wireguard-apple
+        run: .github/scripts/fetch-deps.sh
 
       - uses: ./.github/actions/setup-flutter
 
@@ -258,11 +254,9 @@ jobs:
         with:
           fetch-depth: 1
 
-      # Only the submodules builds read: landing-github-pages is a
-      # 700 MB blocklist mirror nothing here uses, and its fetch is
-      # the checkout step most likely to be cut off.
+      # Not the whole landing-github-pages mirror: see the script.
       - name: Fetch the submodules the build needs
-        run: git submodule update --init --depth 1 deps/translate deps/wireguard-apple
+        run: .github/scripts/fetch-deps.sh
 
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_27.0.app
@@ -300,11 +294,9 @@ jobs:
         with:
           fetch-depth: 1
 
-      # Only the submodules builds read: landing-github-pages is a
-      # 700 MB blocklist mirror nothing here uses, and its fetch is
-      # the checkout step most likely to be cut off.
+      # Not the whole landing-github-pages mirror: see the script.
       - name: Fetch the submodules the build needs
-        run: git submodule update --init --depth 1 deps/translate deps/wireguard-apple
+        run: .github/scripts/fetch-deps.sh
 
       - uses: ./.github/actions/setup-flutter
 
