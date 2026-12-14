@@ -18,7 +18,8 @@ in Pending Developer Release, and **neither reaches production**. The
 `public_release` input is what takes the live step: it sends both Android
 flavors to Play `production` and lets the Family App Store version publish
 itself once approved. Blokada 6 on the App Store is never published
-automatically — that click is always ours. See
+automatically: a maintainer's click, or `rollout-tick.yml` once the go-live
+was approved. See
 [Reaching production](#reaching-production).
 
 The point is that the binary you ship is the exact binary that has been sitting
@@ -271,8 +272,9 @@ the answer too.
 
 ### iOS phased release and automatic release
 
-Six ramps over 7 days unless `ios_phased_release` is unticked, and always waits
-for a manual release click. Family never ramps — that is fixed in the lane, not
+Six ramps over 7 days unless `ios_phased_release` is unticked, and waits for a
+release: a maintainer's click, or `rollout-tick.yml` for a phased version whose
+go-live was approved. Family never ramps — that is fixed in the lane, not
 an input — and `public_release` decides whether it publishes itself once
 approved.
 
@@ -388,11 +390,13 @@ What `promote.yml` never does on its own:
 
 - **Blokada 6 on the App Store** — six keeps `automatic_release: false`, so an
   approved version waits in Pending Developer Release until someone releases
-  it: `store-rollout.yml` with `release`, or App Store Connect → *Release this
+  it: `rollout-tick.yml` (a phased version with an approved go-live),
+  `store-rollout.yml` with `release`, or App Store Connect → *Release this
   version*.
 - **Raising six's Play rollout** — `store-rollout.yml` with `raise`, or Play
   Console → *Production* → the staged release → increase the percentage. Play
-  has no time-based ramp, so nothing raises it on a schedule.
+  has no time-based ramp; `rollout-tick.yml` advances it daily along the
+  ladder, and these are the manual alternatives.
   `GPLAY_SIX_PRODUCTION_ROLLOUT` sets only the starting fraction.
 
   **This is not optional maintenance — it gates the next public release of
@@ -485,7 +489,10 @@ desktop app cost the 26.12.1286 ramp two days). It only decides when to ask:
   version's and 0.2 points above it. From 20% up each day needs 100+ users per
   version; off 1% the days are pooled. When the rates leave the new version
   out, crash report counts stand in; from 20% up only on days whose rates are
-  published, so a step waits about three days for its first full Play day. A
+  published and leave it out, so a step waits about three days for its first
+  full Play day, and a day under 100 users is never judged on counts. Off 1%,
+  a pass needs no evidence: with no rates and no usable report counts the
+  step advances without an alert, resting on the device review. A
   pass that is due advances, a failure halts, anything else holds. These
   modules are the one copy of the rules.
 - **iOS:** `advance` every run. It releases an approved, phased version whose
@@ -499,6 +506,8 @@ desktop app cost the 26.12.1286 ramp two days). It only decides when to ask:
   `store-rollout.yml` dispatch opens one
   `rollout-alert` issue in `issue-tracker`, assigned to
   `vars.ROLLOUT_ALERT_ASSIGNEE` (default `kar`); later alerts comment on it.
+  Opening it needs the tracker token, so a run that fails before it gets one
+  only shows as a failed workflow run: watch those too.
 
 Before the first scheduled run, create the `release-blocker` and
 `rollout-alert` labels in `issue-tracker`: without `release-blocker` no issue

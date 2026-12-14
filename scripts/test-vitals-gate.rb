@@ -133,6 +133,14 @@ check("fallback: counts within the limit and known issues pass") do
   r.pass? && r.reason.include?("crash reports") # limit 2 + 2*20/80*40 = 22
 end
 
+check("fallback: from 20% up, a day with the new version's rates under the floor is not judged on counts") do
+  # 1278 has no rates row on 12-12, so the counts are trusted; 1286 has 40 users.
+  v = vitals(rows: [row("2026-12-12", NEW, users: 40)],
+             errors: [OLD_ONLY, err("2026-12-12", NEW, "known", 1), err("2026-12-12", PREV, "known", 40)])
+  r = judge(v, step: 20)
+  r.kind == :hold && !r.reason.include?("limit")
+end
+
 check("fallback: an issue seen only on the new version holds and escalates") do
   v = vitals(errors: [OLD_ONLY, err("2026-12-12", NEW, "fresh", 1), err("2026-12-12", PREV, "known", 40)])
   r = judge(v, step: 20)

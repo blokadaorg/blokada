@@ -131,10 +131,13 @@ module VitalsGate
     # whose rates are still to come is waited for: judging it on counts would
     # pass the step before the rate limits ever saw it.
     last_day = step_pct == 1 ? err_end : [err_end, rate_end].compact.min
+    rated = (vitals["rows"] || []).to_set { |r| [r["date"], r["version_code"].to_s] }
     window = days.select { |d| last_day && d <= last_day }
+    # A day with rates for the new version below the user floor is a sample
+    # too small to judge, not a gap for the counts to fill.
+    window = window.reject { |d| rated.include?([d, new_code]) } if step_pct > 1
     return nil if window.empty? || rate_end.nil?
 
-    rated = (vitals["rows"] || []).to_set { |r| [r["date"], r["version_code"].to_s] }
     trusted = errors.any? { |e| e["date"] <= rate_end && !rated.include?([e["date"], e["version_code"].to_s]) }
     return nil unless trusted
 
