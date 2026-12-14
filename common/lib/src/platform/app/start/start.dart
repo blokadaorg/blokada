@@ -274,7 +274,13 @@ abstract class AppStartStoreBase with Store, Logging, Actor {
 
   // Callers read [_pending] after it: it is current, the load result is not.
   Future<void> _loadPending(Marker m) {
-    return _pendingLoad ??= _pendingCloudPause.fetch(m).then((it) => _pending = it);
+    // A failed load is not cached, so the next caller fetches again.
+    return _pendingLoad ??= _pendingCloudPause.fetch(m).then((it) => _pending = it).catchError((
+      Object e,
+    ) {
+      _pendingLoad = null;
+      throw e;
+    });
   }
 
   // A pause pending on the cloud still reads as cloud enabled; the user
