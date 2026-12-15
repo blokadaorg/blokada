@@ -46,6 +46,8 @@ void main() {
         await expectLater(subject.change(m, "new"), throwsException);
 
         failSave = false;
+        await subject.change(m, "new");
+        expect(saved, "new");
         await subject.change(m, "newer");
         expect(saved, "newer");
         expect(await subject.fetch(m), "newer");
@@ -113,6 +115,8 @@ void main() {
         await expectLater(subject.change(m, "new"), throwsException);
 
         failSave = false;
+        await subject.change(m, "new");
+        expect(saved, "new");
         await subject.change(m, "newer");
         expect(saved, "newer");
         expect(await subject.fetch(m), "newer");

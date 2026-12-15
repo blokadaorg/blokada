@@ -72,6 +72,12 @@ abstract class AsyncValue<T> with Logging {
 
   bool _resolved = false;
   bool _resolving = false;
+
+  // Counts changes, and the last one whose save succeeded. A failed save keeps
+  // the new value in memory, so "unchanged" may skip the save only when the
+  // latest change was saved: an identical retry must still reach storage.
+  int _changes = 0;
+  int _savedChange = 0;
   late T _value;
 
   final _debounce = Debounce(const Duration(seconds: 15));
@@ -132,7 +138,7 @@ abstract class AsyncValue<T> with Logging {
 
   // Also broadcasts to stream
   change(Marker m, T newValue) async {
-    if (_resolved && newValue == _value) {
+    if (_resolved && _savedChange == _changes && newValue == _value) {
       log(m).logt(
         msg: "Skipping change in async value.",
         attr: {"hashOld": _value.hashCode, "hashNew": newValue.hashCode, "resolved": _resolved},
@@ -145,7 +151,9 @@ abstract class AsyncValue<T> with Logging {
     // A failed save is not rolled back here: the native store may already
     // hold the new value in its cache, and a rollback could undo a later
     // change that overlapped this one.
+    final thisChange = ++_changes;
     await save?.call(m, newValue);
+    if (thisChange == _changes) _savedChange = thisChange;
 
     log(m).logt(
       attr: {"old": _resolved ? update.old : "(undefined async value)", "now": update.now},
@@ -185,6 +193,12 @@ abstract class NullableAsyncValue<T> with Logging {
 
   bool _resolved = false;
   bool _resolving = false;
+
+  // Counts changes, and the last one whose save succeeded. A failed save keeps
+  // the new value in memory, so "unchanged" may skip the save only when the
+  // latest change was saved: an identical retry must still reach storage.
+  int _changes = 0;
+  int _savedChange = 0;
   late T? _value;
 
   final _debounce = Debounce(const Duration(seconds: 15));
@@ -247,14 +261,16 @@ abstract class NullableAsyncValue<T> with Logging {
 
   // Also broadcasts to stream
   change(Marker m, T? newValue) async {
-    if (_resolved && newValue == _value) return;
+    if (_resolved && _savedChange == _changes && newValue == _value) return;
 
     final update = NullableValueUpdate(Markers.valueChange, _resolved ? _value : null, newValue);
     _value = newValue;
     // A failed save is not rolled back here: the native store may already
     // hold the new value in its cache, and a rollback could undo a later
     // change that overlapped this one.
+    final thisChange = ++_changes;
     await save?.call(m, newValue);
+    if (thisChange == _changes) _savedChange = thisChange;
 
     log(m).logt(
       attr: {"old": _resolved ? update.old : "(undefined nullable async value)", "now": update.now},
