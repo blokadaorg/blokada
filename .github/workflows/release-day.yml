@@ -147,7 +147,7 @@ jobs:
               # The watch only waits; the run's own conclusion decides.
               timeout 80m gh run watch "$id" --repo "$repo" --interval 60 > /dev/null 2>&1 || true
               read -r conclusion attempt < <(gh run view "$id" --repo "$repo" --json conclusion,attempt \
-                --jq '"\(.conclusion // "none") \(.attempt)"')
+                --jq '"\(if (.conclusion // "") == "" then "none" else .conclusion end) \(.attempt)"')
               if [ "$conclusion" = "success" ] || [ "$conclusion" = "none" ] || [ "$attempt" != "1" ] || [ "$pass" = "2" ]; then
                 break
               fi
