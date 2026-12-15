@@ -527,8 +527,8 @@ dispatches nothing.
 
 ### Workflow D — `device-review.yml`
 
-Reviews a release candidate on the CI iPhone before it is promoted; the
-release routine dispatches it on release day with `build: N`. It refuses
+Reviews a release candidate on the CI iPhone before it is promoted;
+`release-day.yml` dispatches it on release day with `build: N`. It refuses
 anything but an annotated `build/N` tag on `main`'s history, runs the iOS smoke
 suite, then an agent reviews the PRs merged since the previous release
 against their tracker issues, both flavors, following the Device review section
@@ -562,6 +562,23 @@ The phone is exclusive because the one `ios-physical` runner takes one job at a
 time, as with `appium-smoke.yml`. The third-party keyboard and a free-form
 support chat stay the operator's spot-checks: the CI phone keeps the stock
 keyboard the smoke types with.
+
+#### `release-day.yml`: picking the build
+
+Runs on Tuesday at 07:00 and 11:00 UTC, so a desktop agent that signed itself
+out can no longer skip release day. `scripts/release-day.rb` keeps an open
+release milestone that has no record tag (this week's candidate, never
+re-picked); otherwise it picks the newest `build/N` above the last record tag
+whose CI Release run on `main` finished with every job `success`, skipping a
+failed, cancelled or still running build and an orphan tag that shares its
+commit with a newer one. The workflow then creates the build's milestone,
+dispatches `device-review.yml` and the Android smoke (`appium-smoke-android.yml`
+on `build/N`) unless the build already has them, waits for both and reruns a
+failed one once. A run that still fails, a failed decision, or a review that
+leaves no `Verdict:` line in the milestone opens or comments on the one
+`rollout-alert` tracker issue. It never promotes: the operator does, after the
+review says ship and their spot-checks. A second run on the same day keeps the
+pick and dispatches nothing new. A manual run defaults to `dry_run`.
 
 ### Why Android writes the track instead of promoting
 

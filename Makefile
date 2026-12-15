@@ -64,6 +64,7 @@ test-scripts:
 	./scripts/test-release-state.rb
 	./scripts/test-store-rollout.rb
 	./scripts/test-vitals-gate.rb
+	./scripts/test-release-pick.rb
 	./scripts/test-device-review-publish.py
 
 # Build everything from scratch
