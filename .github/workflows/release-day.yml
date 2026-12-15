@@ -41,9 +41,10 @@ jobs:
   release-day:
     runs-on: ubuntu-latest
     # The review takes about 25 minutes, longer behind a PR's smoke on the one
-    # phone; a failed run gets one rerun. Covers the worst case of both waits
-    # (4 x 70 minutes) plus the reporting steps, so Alert always runs.
-    timeout-minutes: 330
+    # phone, and the review job may take 150 minutes. A failed run gets one
+    # rerun. The waits share a 320-minute deadline (see wait_run) that leaves
+    # time for the reporting steps, so Alert always runs.
+    timeout-minutes: 350
     permissions:
       contents: read
       actions: write # dispatches and reruns the review and the smoke
@@ -102,7 +103,8 @@ jobs:
           review_id() {
             # All pages: later reviews of other builds must not hide this one.
             gh api --paginate "repos/$repo/actions/workflows/device-review.yml/runs?event=workflow_dispatch&per_page=100" \
-              --jq ".workflow_runs[] | select(.display_title == \"Device review of build $BUILD\") | .id" | head -n 1
+              --jq ".workflow_runs[] | select(.display_title == \"Device review of build $BUILD\") | .id" | awk 'NR == 1'
+            # awk, not head: an early exit would fail gh on a later page.
           }
           smoke_id() {
             gh api "repos/$repo/actions/workflows/appium-smoke-android.yml/runs?event=workflow_dispatch&branch=build/$BUILD&per_page=5" \
@@ -139,17 +141,21 @@ jobs:
           [ "$DRY_RUN" = "true" ] && exit 0
 
           failed=""
-          # Waits for a run; a failed first attempt is rerun once.
-          wait_run() { # name id
-            local name=$1 id=$2 conclusion attempt url="$GITHUB_SERVER_URL/$repo/actions/runs/$2"
+          deadline=$(( $(date +%s) + 320 * 60 ))
+          # Waits for a run, up to budget minutes per attempt and never past the
+          # deadline; a failed first attempt is rerun once.
+          wait_run() { # name id budget
+            local name=$1 id=$2 budget=$3 conclusion attempt left url="$GITHUB_SERVER_URL/$repo/actions/runs/$2"
             if [ -z "$id" ]; then
               echo "- The $name of build $BUILD was dispatched, but its run never appeared" >> "$GITHUB_STEP_SUMMARY"
               failed="$failed $name"
               return 0
             fi
             for pass in 1 2; do
+              left=$(( (deadline - $(date +%s)) / 60 ))
+              [ "$left" -lt "$budget" ] && budget=$left
               # The watch only waits; the run's own conclusion decides.
-              timeout 70m gh run watch "$id" --repo "$repo" --interval 60 > /dev/null 2>&1 || true
+              [ "$budget" -gt 0 ] && timeout "${budget}m" gh run watch "$id" --repo "$repo" --interval 60 > /dev/null 2>&1 || true
               read -r conclusion attempt < <(gh run view "$id" --repo "$repo" --json conclusion,attempt \
                 --jq '"\(if (.conclusion // "") == "" then "none" else .conclusion end) \(.attempt)"')
               if [ "$conclusion" = "success" ] || [ "$conclusion" = "none" ] || [ "$attempt" != "1" ] || [ "$pass" = "2" ]; then
@@ -167,8 +173,9 @@ jobs:
               failed="$failed $name"
             fi
           }
-          wait_run "Device review" "$review"
-          wait_run "Android smoke" "$smoke"
+          # The review job may run 150 minutes after it queues for the phone.
+          wait_run "Device review" "$review" 180
+          wait_run "Android smoke" "$smoke" 60
           echo "failed=${failed# }" >> "$GITHUB_OUTPUT"
 
       # The first token expires after an hour, before the waits end.
