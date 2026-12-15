@@ -31,18 +31,24 @@ void main() {
       });
     });
 
-    test("failedChangeKeepsOldValue", () async {
+    test("changeAfterAFailedSaveIsSaved", () async {
       await withTrace((m) async {
         var failSave = false;
+        String? saved;
         final subject = TestValue(onLoad: (m) async => "old");
         subject.save = (m, value) async {
           if (failSave) throw Exception("save failed");
+          saved = value;
         };
         await subject.fetch(m);
 
         failSave = true;
         await expectLater(subject.change(m, "new"), throwsException);
-        expect(subject.present, "old");
+
+        failSave = false;
+        await subject.change(m, "newer");
+        expect(saved, "newer");
+        expect(await subject.fetch(m), "newer");
       });
     });
 
@@ -92,19 +98,24 @@ void main() {
       });
     });
 
-    test("failedChangeKeepsOldValue", () async {
+    test("changeAfterAFailedSaveIsSaved", () async {
       await withTrace((m) async {
         var failSave = false;
+        String? saved;
         final subject = TestAsyncValue(onLoad: (m) async => "old");
         subject.save = (m, value) async {
           if (failSave) throw Exception("save failed");
+          saved = value;
         };
         await subject.fetch(m);
 
         failSave = true;
         await expectLater(subject.change(m, "new"), throwsException);
-        expect(subject.present, "old");
-        expect(await subject.fetch(m), "old");
+
+        failSave = false;
+        await subject.change(m, "newer");
+        expect(saved, "newer");
+        expect(await subject.fetch(m), "newer");
       });
     });
   });

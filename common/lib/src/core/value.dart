@@ -141,16 +141,11 @@ abstract class AsyncValue<T> with Logging {
     }
 
     final update = ValueUpdate(Markers.valueChange, _resolved ? _value : null, newValue);
-    final wasResolved = _resolved;
     _value = newValue;
-    try {
-      await save?.call(m, newValue);
-    } catch (_) {
-      // Nothing was persisted or broadcast, so keep the in-memory value in step
-      // with storage and listeners.
-      if (wasResolved) _value = update.old as T;
-      rethrow;
-    }
+    // A failed save is not rolled back here: the native store may already
+    // hold the new value in its cache, and a rollback could undo a later
+    // change that overlapped this one.
+    await save?.call(m, newValue);
 
     log(m).logt(
       attr: {"old": _resolved ? update.old : "(undefined async value)", "now": update.now},
@@ -255,16 +250,11 @@ abstract class NullableAsyncValue<T> with Logging {
     if (_resolved && newValue == _value) return;
 
     final update = NullableValueUpdate(Markers.valueChange, _resolved ? _value : null, newValue);
-    final wasResolved = _resolved;
     _value = newValue;
-    try {
-      await save?.call(m, newValue);
-    } catch (_) {
-      // Nothing was persisted or broadcast, so keep the in-memory value in step
-      // with storage and listeners.
-      if (wasResolved) _value = update.old;
-      rethrow;
-    }
+    // A failed save is not rolled back here: the native store may already
+    // hold the new value in its cache, and a rollback could undo a later
+    // change that overlapped this one.
+    await save?.call(m, newValue);
 
     log(m).logt(
       attr: {"old": _resolved ? update.old : "(undefined nullable async value)", "now": update.now},
