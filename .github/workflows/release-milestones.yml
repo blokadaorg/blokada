@@ -126,8 +126,10 @@ jobs:
           RUN_URL: ${{ github.event.workflow_run.html_url || format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) }}
         run: |
           set -euo pipefail
-          for n in $(gh api --paginate 'repos/blokadaorg/issue-tracker/issues?state=open&per_page=100' \
-              --jq ".[] | select(.pull_request == null) | select(.title | startswith(\"Release $VERSION: \")) | .number"); do
+          # Assigned first: a failed listing inside for's $(...) would pass.
+          asks=$(gh api --paginate 'repos/blokadaorg/issue-tracker/issues?state=open&per_page=100' \
+            --jq ".[] | select(.pull_request == null) | select(.title | startswith(\"Release $VERSION: \")) | .number")
+          for n in $asks; do
             gh api "repos/blokadaorg/issue-tracker/issues/$n/comments" -f body="Promoted: $RUN_URL" > /dev/null
             gh api -X PATCH "repos/blokadaorg/issue-tracker/issues/$n" -f state=closed -f state_reason=completed > /dev/null
             echo "- Closed #$n" >> "$GITHUB_STEP_SUMMARY"
