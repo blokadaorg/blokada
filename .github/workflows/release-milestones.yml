@@ -66,10 +66,11 @@ jobs:
           set -euo pipefail
           version="$INPUT_VERSION"
           if [ -z "$version" ]; then
-            # The newest few record tags; the one this promote pushed is among them.
+            # Newest first: the tag this promote pushed is almost always the
+            # first, but a rerun weeks later must still find it.
             refs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/2" \
               --jq '.[] | select(.ref | test("^refs/tags/[0-9]{2}\\.[0-9]{1,2}\\.[0-9]+$")) | "\(.ref),\(.object.sha),\(.object.type)"' \
-              | sort -t. -k3 -n -r | awk 'NR <= 5')
+              | sort -t. -k3 -n -r)
             for ref in $refs; do
               IFS=, read -r name sha type <<< "$ref"
               [ "$type" = tag ] || continue
