@@ -207,6 +207,12 @@ jobs:
             --jq ".[] | select(.title == \"$VERSION\") | .description")
           verdict=$(printf '%s\n' "$desc" | sed -n 's/^Verdict: *\([a-z]*\).*/\1/p' | head -n 1)
           echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+          # The publish job writes this when the agent returned nothing: a
+          # broken review, not a judgement a maintainer can act on.
+          if printf '%s\n' "$desc" | grep -q '^Review output missing'; then
+            echo "broken=true" >> "$GITHUB_OUTPUT"
+            echo "- The review agent returned no output; see the device review run" >> "$GITHUB_STEP_SUMMARY"
+          fi
           echo "- Verdict in milestone $VERSION: ${verdict:-**none**}" >> "$GITHUB_STEP_SUMMARY"
 
       # One open rollout-alert issue at a time: a new alert comments on it.
@@ -218,7 +224,8 @@ jobs:
               steps.decide.outcome != 'success' ||
               steps.runs.outcome == 'failure' ||
               steps.runs.outputs.failed != '' ||
-              (steps.runs.outcome == 'success' && steps.runs.outputs.pending == '' && steps.verdict.outputs.verdict == '')
+              (steps.runs.outcome == 'success' && steps.runs.outputs.pending == '' && steps.verdict.outputs.verdict == '') ||
+              steps.verdict.outputs.broken == 'true'
             )
           }}
         env:
@@ -226,13 +233,16 @@ jobs:
           ASSIGNEE: ${{ vars.ROLLOUT_ALERT_ASSIGNEE || 'kar' }}
           VERSION: ${{ steps.decide.outputs.version }}
           FAILED: ${{ steps.runs.outputs.failed }}
+          BROKEN: ${{ steps.verdict.outputs.broken }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           body=$(
             echo "Release day${VERSION:+ of $VERSION} needs a maintainer. [Release day run]($RUN_URL)"
             echo
-            if [ -n "$FAILED" ]; then
+            if [ "$BROKEN" = "true" ]; then
+              echo "- The device review agent returned no output, so every PR is unreviewed; see the device review run."
+            elif [ -n "$FAILED" ]; then
               echo "- Failed after one rerun: $FAILED"
             elif [ -z "$VERSION" ]; then
               echo "- The decision failed; see the run."
