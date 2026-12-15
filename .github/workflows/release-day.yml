@@ -1,0 +1,251 @@
+name: Release day
+run-name: Release day${{ inputs.dry_run && ' (dry run)' || '' }}
+
+# Starts the week's release without anyone online: picks the newest build with
+# a fully green CI Release run (scripts/release-day.rb), creates its tracker
+# milestone, dispatches device-review.yml and the Android smoke for it, waits
+# for both and reruns a failed one once. Follows "Each run" step 3 of the
+# app-rollout skill (blokadaorg/workflows), which an agent session on a desktop
+# did until it was moved here with rollout-tick.yml (2026-12), so a signed-out
+# desktop can no longer skip release day.
+#
+# Never promotes: the operator does, after the review says ship and their own
+# spot-checks. A person is needed only when something fails or the review
+# leaves no verdict: then it opens or updates the one open tracker issue
+# labelled rollout-alert. Safe to run again: it keeps an earlier pick and
+# dispatches only the runs the build does not have yet.
+on:
+  schedule:
+    # Tuesday 07:00 UTC, so the review is done before the working day ends;
+    # the second run catches a dropped or late schedule.
+    - cron: "0 7 * * 2"
+    - cron: "0 11 * * 2"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Decide and report only: create, dispatch and open nothing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-day
+  cancel-in-progress: false
+
+env:
+  DRY_RUN: ${{ inputs.dry_run == true }}
+
+jobs:
+  release-day:
+    runs-on: ubuntu-latest
+    # The review takes about 25 minutes, longer behind a PR's smoke on the one
+    # phone, and the review job may take 150 minutes. A failed run gets one
+    # rerun. The waits share a 320-minute deadline (see wait_run) that leaves
+    # time for the reporting steps, so Alert always runs.
+    timeout-minutes: 350
+    permissions:
+      contents: read
+      actions: write # dispatches and reruns the review and the smoke
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      # Reads and creates release milestones, reads the review report and
+      # writes rollout-alert issues on the tracker.
+      - uses: actions/create-github-app-token@v3
+        id: app
+        with:
+          client-id: ${{ secrets.BLOKADA_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BLOKADA_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: issue-tracker
+          permission-issues: write
+
+      - name: Decide
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRACKER_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          ./scripts/release-day.rb --output "$GITHUB_OUTPUT" --report "$RUNNER_TEMP/release-day.md"
+          { echo "### Release day"; cat "$RUNNER_TEMP/release-day.md"; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create the milestone
+        if: steps.decide.outputs.action == 'pick'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BUILD: ${{ steps.decide.outputs.build }}
+          VERSION: ${{ steps.decide.outputs.version }}
+        run: |
+          set -euo pipefail
+          desc="App release $VERSION (build $BUILD), picked $(date -u +%F), device review pending"
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "- Dry run: would create milestone \`$VERSION\`: $desc" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          n=$(gh api repos/blokadaorg/issue-tracker/milestones -f title="$VERSION" -f description="$desc" --jq .number)
+          echo "- Created milestone [$VERSION](https://github.com/blokadaorg/issue-tracker/milestone/$n)" >> "$GITHUB_STEP_SUMMARY"
+
+      # Dispatches what the build lacks, waits for both runs and reruns a
+      # failed one once, as the skill's Device review section says.
+      - name: Review and smoke
+        id: runs
+        if: steps.decide.outputs.action == 'pick' || steps.decide.outputs.action == 'keep'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ steps.decide.outputs.build }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          review_id() {
+            # All pages: later reviews of other builds must not hide this one.
+            gh api --paginate "repos/$repo/actions/workflows/device-review.yml/runs?event=workflow_dispatch&per_page=100" \
+              --jq ".workflow_runs[] | select(.display_title == \"Device review of build $BUILD\") | .id" | awk 'NR == 1'
+            # awk, not head: an early exit would fail gh on a later page.
+          }
+          smoke_id() {
+            gh api "repos/$repo/actions/workflows/appium-smoke-android.yml/runs?event=workflow_dispatch&branch=build/$BUILD&per_page=5" \
+              --jq '.workflow_runs[0].id // empty'
+          }
+          # name finder dispatch-command...
+          ensure() {
+            local name=$1 finder=$2 id
+            shift 2
+            # A failed lookup must stop here, not look like a missing run and
+            # dispatch a duplicate: set -e does not apply inside $(...).
+            id=$($finder) || return 1
+            if [ -n "$id" ]; then
+              echo "$id"
+              return 0
+            fi
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "- Dry run: would dispatch the $name of build $BUILD" >> "$GITHUB_STEP_SUMMARY"
+              return 0
+            fi
+            # Its output would end up in the id.
+            "$@" >&2 || return 1
+            for _ in $(seq 30); do
+              sleep 10
+              id=$($finder) || return 1
+              [ -n "$id" ] && break
+            done
+            echo "$id"
+          }
+          review=$(ensure "device review" review_id \
+            gh workflow run device-review.yml --repo "$repo" --ref main -f build="$BUILD")
+          smoke=$(ensure "Android smoke" smoke_id \
+            gh workflow run appium-smoke-android.yml --repo "$repo" --ref "build/$BUILD")
+          [ "$DRY_RUN" = "true" ] && exit 0
+
+          failed=""
+          pending=""
+          deadline=$(( $(date +%s) + 320 * 60 ))
+          # Waits for a run, up to budget minutes per attempt and never past the
+          # deadline; a failed first attempt is rerun once.
+          wait_run() { # name id budget
+            local name=$1 id=$2 budget=$3 conclusion attempt left url="$GITHUB_SERVER_URL/$repo/actions/runs/$2"
+            if [ -z "$id" ]; then
+              echo "- The $name of build $BUILD was dispatched, but its run never appeared" >> "$GITHUB_STEP_SUMMARY"
+              failed="$failed $name"
+              return 0
+            fi
+            for pass in 1 2; do
+              left=$(( (deadline - $(date +%s)) / 60 ))
+              [ "$left" -lt "$budget" ] && budget=$left
+              # The watch only waits; the run's own conclusion decides.
+              [ "$budget" -gt 0 ] && timeout "${budget}m" gh run watch "$id" --repo "$repo" --interval 60 > /dev/null 2>&1 || true
+              read -r conclusion attempt < <(gh run view "$id" --repo "$repo" --json conclusion,attempt \
+                --jq '"\(if (.conclusion // "") == "" then "none" else .conclusion end) \(.attempt)"')
+              if [ "$conclusion" = "success" ] || [ "$conclusion" = "none" ] || [ "$attempt" != "1" ] || [ "$pass" = "2" ]; then
+                break
+              fi
+              echo "- [$name]($url) attempt 1: $conclusion, rerunning once" >> "$GITHUB_STEP_SUMMARY"
+              gh run rerun "$id" --repo "$repo"
+              sleep 30
+            done
+            if [ "$conclusion" = "success" ]; then
+              echo "- [$name]($url): succeeded" >> "$GITHUB_STEP_SUMMARY"
+            elif [ "$conclusion" = "none" ]; then
+              # Still running is not a failure: the next run of this workflow
+              # or the steward reads its result.
+              echo "- [$name]($url): still running at the deadline" >> "$GITHUB_STEP_SUMMARY"
+              pending="$pending $name"
+            else
+              echo "- [$name]($url): **$conclusion**" >> "$GITHUB_STEP_SUMMARY"
+              failed="$failed $name"
+            fi
+          }
+          # The review job may run 150 minutes after it queues for the phone.
+          wait_run "Device review" "$review" 180
+          wait_run "Android smoke" "$smoke" 60
+          echo "failed=${failed# }" >> "$GITHUB_OUTPUT"
+          echo "pending=${pending# }" >> "$GITHUB_OUTPUT"
+
+      # The first token expires after an hour, before the waits end.
+      - uses: actions/create-github-app-token@v3
+        id: app2
+        if: ${{ !cancelled() && env.DRY_RUN != 'true' }}
+        with:
+          client-id: ${{ secrets.BLOKADA_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BLOKADA_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: issue-tracker
+          permission-issues: write
+
+      - name: Read the verdict
+        id: verdict
+        if: steps.runs.outcome == 'success' && steps.runs.outputs.pending == '' && env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ steps.app2.outputs.token }}
+          VERSION: ${{ steps.decide.outputs.version }}
+        run: |
+          set -euo pipefail
+          desc=$(gh api --paginate 'repos/blokadaorg/issue-tracker/milestones?state=open&per_page=100' \
+            --jq ".[] | select(.title == \"$VERSION\") | .description")
+          verdict=$(printf '%s\n' "$desc" | sed -n 's/^Verdict: *\([a-z]*\).*/\1/p' | head -n 1)
+          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+          echo "- Verdict in milestone $VERSION: ${verdict:-**none**}" >> "$GITHUB_STEP_SUMMARY"
+
+      # One open rollout-alert issue at a time: a new alert comments on it.
+      - name: Alert
+        if: >-
+          ${{
+            !cancelled() && env.DRY_RUN != 'true' && (
+              failure() ||
+              steps.decide.outcome != 'success' ||
+              steps.runs.outcome == 'failure' ||
+              steps.runs.outputs.failed != '' ||
+              (steps.runs.outcome == 'success' && steps.runs.outputs.pending == '' && steps.verdict.outputs.verdict == '')
+            )
+          }}
+        env:
+          GH_TOKEN: ${{ steps.app2.outputs.token || steps.app.outputs.token }}
+          ASSIGNEE: ${{ vars.ROLLOUT_ALERT_ASSIGNEE || 'kar' }}
+          VERSION: ${{ steps.decide.outputs.version }}
+          FAILED: ${{ steps.runs.outputs.failed }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          body=$(
+            echo "Release day${VERSION:+ of $VERSION} needs a maintainer. [Release day run]($RUN_URL)"
+            echo
+            if [ -n "$FAILED" ]; then
+              echo "- Failed after one rerun: $FAILED"
+            elif [ -z "$VERSION" ]; then
+              echo "- The decision failed; see the run."
+            else
+              echo "- The device review left no \`Verdict:\` line in the milestone, or a step failed; see the run."
+            fi
+          )
+          existing=$(gh api 'repos/blokadaorg/issue-tracker/issues?state=open&labels=rollout-alert&per_page=1' --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh api "repos/blokadaorg/issue-tracker/issues/$existing/comments" -f body="$body" > /dev/null
+            echo "Alert added to tracker issue #$existing" >> "$GITHUB_STEP_SUMMARY"
+          else
+            n=$(gh api repos/blokadaorg/issue-tracker/issues -f title="App release needs a maintainer" \
+              -f body="$body" -f 'labels[]=rollout-alert' -f "assignees[]=$ASSIGNEE" --jq .number)
+            echo "Alert opened as tracker issue #$n" >> "$GITHUB_STEP_SUMMARY"
+          fi
