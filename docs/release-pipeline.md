@@ -574,7 +574,7 @@ failed, cancelled or still running build and an orphan tag that shares its
 commit with a newer one. The workflow then creates the build's milestone,
 dispatches `device-review.yml` and the Android smoke (`appium-smoke-android.yml`
 on `build/N`) unless the build already has them, waits for both and reruns a
-failed one once. A run that still fails, a failed decision, or a review that
+failed one once. A run still going at its deadline is left for the steward or the next run. A run that still fails, a failed decision, or a review that
 leaves no `Verdict:` line in the milestone opens or comments on the one
 `rollout-alert` tracker issue. It never promotes: the operator does, after the
 review says ship and their spot-checks. A second run on the same day keeps the

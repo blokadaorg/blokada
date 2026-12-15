@@ -141,6 +141,7 @@ jobs:
           [ "$DRY_RUN" = "true" ] && exit 0
 
           failed=""
+          pending=""
           deadline=$(( $(date +%s) + 320 * 60 ))
           # Waits for a run, up to budget minutes per attempt and never past the
           # deadline; a failed first attempt is rerun once.
@@ -167,8 +168,12 @@ jobs:
             done
             if [ "$conclusion" = "success" ]; then
               echo "- [$name]($url): succeeded" >> "$GITHUB_STEP_SUMMARY"
+            elif [ "$conclusion" = "none" ]; then
+              # Still running is not a failure: the next run of this workflow
+              # or the steward reads its result.
+              echo "- [$name]($url): still running at the deadline" >> "$GITHUB_STEP_SUMMARY"
+              pending="$pending $name"
             else
-              [ "$conclusion" = "none" ] && conclusion="did not finish in time"
               echo "- [$name]($url): **$conclusion**" >> "$GITHUB_STEP_SUMMARY"
               failed="$failed $name"
             fi
@@ -177,6 +182,7 @@ jobs:
           wait_run "Device review" "$review" 180
           wait_run "Android smoke" "$smoke" 60
           echo "failed=${failed# }" >> "$GITHUB_OUTPUT"
+          echo "pending=${pending# }" >> "$GITHUB_OUTPUT"
 
       # The first token expires after an hour, before the waits end.
       - uses: actions/create-github-app-token@v3
@@ -191,7 +197,7 @@ jobs:
 
       - name: Read the verdict
         id: verdict
-        if: steps.runs.outcome == 'success' && env.DRY_RUN != 'true'
+        if: steps.runs.outcome == 'success' && steps.runs.outputs.pending == '' && env.DRY_RUN != 'true'
         env:
           GH_TOKEN: ${{ steps.app2.outputs.token }}
           VERSION: ${{ steps.decide.outputs.version }}
@@ -212,7 +218,7 @@ jobs:
               steps.decide.outcome != 'success' ||
               steps.runs.outcome == 'failure' ||
               steps.runs.outputs.failed != '' ||
-              (steps.runs.outcome == 'success' && steps.verdict.outputs.verdict == '')
+              (steps.runs.outcome == 'success' && steps.runs.outputs.pending == '' && steps.verdict.outputs.verdict == '')
             )
           }}
         env:
