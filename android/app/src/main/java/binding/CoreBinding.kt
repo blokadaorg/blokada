@@ -223,18 +223,21 @@ object CoreBinding : CoreOps {
         isBackup: Boolean,
         callback: (Result<Unit>) -> Unit
     ) {
-        if (isBackup) {
+        // A failed commit goes to the callback: throwing here would skip it and
+        // leave the Dart save future pending forever.
+        val saved = if (isBackup) {
             backedUpSharedPreferences.save(key, value)
         } else {
             localSharedPreferences.save(key, value)
         }
-        callback(Result.success(Unit))
+        if (saved) callback(Result.success(Unit))
+        else callback(Result.failure(BlokadaException("Could not save $key to SharedPreferences")))
     }
 
-    private fun SharedPreferences.save(key: String, value: String) {
+    private fun SharedPreferences.save(key: String, value: String): Boolean {
         val edit = this.edit()
         edit.putString(key, value)
-        edit.commit() || throw BlokadaException("Could not save $key to SharedPreferences")
+        return edit.commit()
     }
 
     override fun doLoad(

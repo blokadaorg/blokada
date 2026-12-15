@@ -28,16 +28,12 @@ abstract class Value<T> with Logging {
   set now(T newValue) {
     if (_resolved && newValue == _value) return;
 
-    final update =
-        ValueUpdate(Markers.root, _resolved ? _value : null, newValue);
+    final update = ValueUpdate(Markers.root, _resolved ? _value : null, newValue);
     _value = newValue;
     save?.call(newValue);
 
     log(Markers.root).logt(
-      attr: {
-        "old": _resolved ? update.old : "(undefined value)",
-        "now": update.now
-      },
+      attr: {"old": _resolved ? update.old : "(undefined value)", "now": update.now},
       sensitive: sensitive,
     );
 
@@ -63,8 +59,7 @@ abstract class AsyncValue<T> with Logging {
   final _stream = StreamController<ValueUpdate<T>>.broadcast();
 
   // Will emit changes like onChange, and also emit current value instantly
-  StreamSubscription<ValueUpdate<T>> onChangeInstant(
-      Function(ValueUpdate<T>) fn) {
+  StreamSubscription<ValueUpdate<T>> onChangeInstant(Function(ValueUpdate<T>) fn) {
     final stream = onChange.listen(fn);
     if (_resolved) {
       // No await, call asynchronously
@@ -77,6 +72,12 @@ abstract class AsyncValue<T> with Logging {
 
   bool _resolved = false;
   bool _resolving = false;
+
+  // Counts changes, and the last one whose save succeeded. A failed save keeps
+  // the new value in memory, so "unchanged" may skip the save only when the
+  // latest change was saved: an identical retry must still reach storage.
+  int _changes = 0;
+  int _savedChange = 0;
   late T _value;
 
   final _debounce = Debounce(const Duration(seconds: 15));
@@ -94,15 +95,21 @@ abstract class AsyncValue<T> with Logging {
     return null;
   }
 
+  // Loads once; concurrent callers wait for that load. _resolving is reset in
+  // finally because a throwing load or save would otherwise leave it set, and
+  // every later fetch would wait for an onChange that never comes.
   Future<T> fetch(Marker m) async {
     if (_resolving) return await _waitForResolve();
 
     if (!_resolved && load != null) {
       _resolving = true;
-      final newValue = await load!.call(m);
-      await change(m, newValue);
-      _resolving = false;
-      return newValue;
+      try {
+        final newValue = await load!.call(m);
+        await change(m, newValue);
+        return newValue;
+      } finally {
+        _resolving = false;
+      }
     }
 
     if (!_resolved) return await _waitForResolve();
@@ -111,11 +118,13 @@ abstract class AsyncValue<T> with Logging {
   }
 
   Future<T> _waitForResolve() async {
-    _debounce.run(() => log(Markers.root).e(
-          msg: "Too slow to resolve",
-          err: Exception("Too slow to resolve"),
-          stack: StackTrace.current,
-        ));
+    _debounce.run(
+      () => log(Markers.root).e(
+        msg: "Too slow to resolve",
+        err: Exception("Too slow to resolve"),
+        stack: StackTrace.current,
+      ),
+    );
 
     final completer = Completer<T>();
     late StreamSubscription subscription;
@@ -129,25 +138,25 @@ abstract class AsyncValue<T> with Logging {
 
   // Also broadcasts to stream
   change(Marker m, T newValue) async {
-    if (_resolved && newValue == _value) {
-      log(m).logt(msg: "Skipping change in async value.", attr: {
-        "hashOld": _value.hashCode,
-        "hashNew": newValue.hashCode,
-        "resolved": _resolved,
-      });
+    if (_resolved && _savedChange == _changes && newValue == _value) {
+      log(m).logt(
+        msg: "Skipping change in async value.",
+        attr: {"hashOld": _value.hashCode, "hashNew": newValue.hashCode, "resolved": _resolved},
+      );
       return;
     }
 
-    final update =
-        ValueUpdate(Markers.valueChange, _resolved ? _value : null, newValue);
+    final update = ValueUpdate(Markers.valueChange, _resolved ? _value : null, newValue);
     _value = newValue;
+    // A failed save is not rolled back here: the native store may already
+    // hold the new value in its cache, and a rollback could undo a later
+    // change that overlapped this one.
+    final thisChange = ++_changes;
     await save?.call(m, newValue);
+    if (thisChange == _changes) _savedChange = thisChange;
 
     log(m).logt(
-      attr: {
-        "old": _resolved ? update.old : "(undefined async value)",
-        "now": update.now
-      },
+      attr: {"old": _resolved ? update.old : "(undefined async value)", "now": update.now},
       sensitive: sensitive,
     );
 
@@ -171,8 +180,7 @@ abstract class NullableAsyncValue<T> with Logging {
   final _stream = StreamController<NullableValueUpdate<T>>.broadcast();
 
   // Will emit changes like onChange, and also emit current value instantly
-  StreamSubscription<NullableValueUpdate<T>> onChangeInstant(
-      Function(NullableValueUpdate<T>) fn) {
+  StreamSubscription<NullableValueUpdate<T>> onChangeInstant(Function(NullableValueUpdate<T>) fn) {
     final stream = onChange.listen(fn);
     if (_resolved) {
       // No await, call asynchronously
@@ -185,6 +193,12 @@ abstract class NullableAsyncValue<T> with Logging {
 
   bool _resolved = false;
   bool _resolving = false;
+
+  // Counts changes, and the last one whose save succeeded. A failed save keeps
+  // the new value in memory, so "unchanged" may skip the save only when the
+  // latest change was saved: an identical retry must still reach storage.
+  int _changes = 0;
+  int _savedChange = 0;
   late T? _value;
 
   final _debounce = Debounce(const Duration(seconds: 15));
@@ -204,15 +218,21 @@ abstract class NullableAsyncValue<T> with Logging {
     return null;
   }
 
+  // Loads once; concurrent callers wait for that load. _resolving is reset in
+  // finally because a throwing load or save would otherwise leave it set, and
+  // every later fetch would wait for an onChange that never comes.
   Future<T?> fetch(Marker m, {bool force = false}) async {
     if (_resolving) return await _waitForResolve();
 
     if (load != null && (!_resolved || force)) {
       _resolving = true;
-      final newValue = await load!.call(m);
-      await change(m, newValue);
-      _resolving = false;
-      return newValue;
+      try {
+        final newValue = await load!.call(m);
+        await change(m, newValue);
+        return newValue;
+      } finally {
+        _resolving = false;
+      }
     }
 
     if (!_resolved) return await _waitForResolve();
@@ -221,11 +241,13 @@ abstract class NullableAsyncValue<T> with Logging {
   }
 
   Future<T> _waitForResolve() async {
-    _debounce.run(() => log(Markers.root).e(
-          msg: "Too slow to resolve",
-          err: Exception("Too slow to resolve"),
-          stack: StackTrace.current,
-        ));
+    _debounce.run(
+      () => log(Markers.root).e(
+        msg: "Too slow to resolve",
+        err: Exception("Too slow to resolve"),
+        stack: StackTrace.current,
+      ),
+    );
 
     final completer = Completer<T>();
     late StreamSubscription subscription;
@@ -239,18 +261,19 @@ abstract class NullableAsyncValue<T> with Logging {
 
   // Also broadcasts to stream
   change(Marker m, T? newValue) async {
-    if (_resolved && newValue == _value) return;
+    if (_resolved && _savedChange == _changes && newValue == _value) return;
 
-    final update = NullableValueUpdate(
-        Markers.valueChange, _resolved ? _value : null, newValue);
+    final update = NullableValueUpdate(Markers.valueChange, _resolved ? _value : null, newValue);
     _value = newValue;
+    // A failed save is not rolled back here: the native store may already
+    // hold the new value in its cache, and a rollback could undo a later
+    // change that overlapped this one.
+    final thisChange = ++_changes;
     await save?.call(m, newValue);
+    if (thisChange == _changes) _savedChange = thisChange;
 
     log(m).logt(
-      attr: {
-        "old": _resolved ? update.old : "(undefined nullable async value)",
-        "now": update.now
-      },
+      attr: {"old": _resolved ? update.old : "(undefined nullable async value)", "now": update.now},
       sensitive: sensitive,
     );
 
