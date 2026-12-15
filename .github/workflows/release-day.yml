@@ -203,8 +203,11 @@ jobs:
           VERSION: ${{ steps.decide.outputs.version }}
         run: |
           set -euo pipefail
-          desc=$(gh api --paginate 'repos/blokadaorg/issue-tracker/milestones?state=open&per_page=100' \
-            --jq ".[] | select(.title == \"$VERSION\") | .description")
+          milestone=$(gh api --paginate 'repos/blokadaorg/issue-tracker/milestones?state=open&per_page=100' \
+            --jq ".[] | select(.title == \"$VERSION\") | .number" | awk 'NR == 1')
+          echo "milestone=$milestone" >> "$GITHUB_OUTPUT"
+          desc=""
+          [ -n "$milestone" ] && desc=$(gh api "repos/blokadaorg/issue-tracker/milestones/$milestone" --jq .description)
           verdict=$(printf '%s\n' "$desc" | sed -n 's/^Verdict: *\([a-z]*\).*/\1/p' | head -n 1)
           echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
           # The publish job writes this when the agent returned nothing: a
@@ -215,6 +218,55 @@ jobs:
           fi
           echo "- Verdict in milestone $VERSION: ${verdict:-**none**}" >> "$GITHUB_STEP_SUMMARY"
 
+      # The one weekly step that is the operator's: spot-checks and the promote
+      # (ship), or a decision on the hold. One tracker issue per version,
+      # assigned to them; release-milestones.yml closes it after the promote.
+      - name: Ask the operator
+        if: >-
+          ${{
+            !cancelled() && env.DRY_RUN != 'true' &&
+            steps.verdict.outputs.verdict != '' && steps.verdict.outputs.broken != 'true'
+          }}
+        env:
+          GH_TOKEN: ${{ steps.app2.outputs.token }}
+          REPO_TOKEN: ${{ github.token }}
+          ASSIGNEE: ${{ vars.ROLLOUT_ALERT_ASSIGNEE || 'kar' }}
+          VERSION: ${{ steps.decide.outputs.version }}
+          VERDICT: ${{ steps.verdict.outputs.verdict }}
+          MILESTONE: ${{ steps.verdict.outputs.milestone }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="Release $VERSION: device review says $VERDICT"
+          # A promote may have finished while this run waited: a released
+          # version needs no ask (release-milestones.yml closed it).
+          if GH_TOKEN="$REPO_TOKEN" gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION" > /dev/null 2>&1; then
+            echo "- $VERSION is already released; no ask" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          existing=$(gh api --paginate 'repos/blokadaorg/issue-tracker/issues?state=open&per_page=100' \
+            --jq ".[] | select(.pull_request == null) | select(.title | startswith(\"Release $VERSION: \")) | .number" | awk 'NR == 1')
+          body=$(
+            echo "The device review of $VERSION says **$VERDICT**; the report is in [milestone $VERSION](https://github.com/blokadaorg/issue-tracker/milestone/$MILESTONE). [Release day run]($RUN_URL)"
+            echo
+            if [ "$VERDICT" = "ship" ]; then
+              echo "Before promoting: the spot-checks the report lists, and the previous Blokada 6 Android rollout at 100% (\`promote.yml\` refuses while it is in progress). Then promote build ${VERSION##*.} with \`promote.yml\`. This issue closes after the promote."
+            else
+              echo "Decide: ship anyway (change the verdict line in the milestone) or wait for a fix build."
+            fi
+          )
+          if [ -z "$existing" ]; then
+            n=$(gh api repos/blokadaorg/issue-tracker/issues -f title="$title" -f body="$body" -f "assignees[]=$ASSIGNEE" --jq .number)
+            echo "- Asked the operator in tracker issue #$n" >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$(gh api "repos/blokadaorg/issue-tracker/issues/$existing" --jq .title)" != "$title" ]; then
+            # Comment first: the new title marks the update done for later runs.
+            gh api "repos/blokadaorg/issue-tracker/issues/$existing/comments" -f body="$body" > /dev/null
+            gh api -X PATCH "repos/blokadaorg/issue-tracker/issues/$existing" -f title="$title" > /dev/null
+            echo "- Updated tracker issue #$existing with the new verdict" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- Tracker issue #$existing already asks the operator" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       # One open rollout-alert issue at a time: a new alert comments on it.
       - name: Alert
         if: >-
@@ -222,6 +274,7 @@ jobs:
             !cancelled() && env.DRY_RUN != 'true' && (
               failure() ||
               steps.decide.outcome != 'success' ||
+              steps.decide.outputs.action == 'none' ||
               steps.runs.outcome == 'failure' ||
               steps.runs.outputs.failed != '' ||
               (steps.runs.outcome == 'success' && steps.runs.outputs.pending == '' && steps.verdict.outputs.verdict == '') ||
@@ -234,13 +287,18 @@ jobs:
           VERSION: ${{ steps.decide.outputs.version }}
           FAILED: ${{ steps.runs.outputs.failed }}
           BROKEN: ${{ steps.verdict.outputs.broken }}
+          ACTION: ${{ steps.decide.outputs.action }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           body=$(
             echo "Release day${VERSION:+ of $VERSION} needs a maintainer. [Release day run]($RUN_URL)"
             echo
-            if [ "$BROKEN" = "true" ]; then
+            if [ "$ACTION" = "none" ]; then
+              echo "- No build since the last release has a fully green CI Release run, so nothing was picked. Rerun or fix CI Release, then run this workflow again."
+              echo
+              cat "$RUNNER_TEMP/release-day.md"
+            elif [ "$BROKEN" = "true" ]; then
               echo "- The device review agent returned no output, so every PR is unreviewed; see the device review run."
             elif [ -n "$FAILED" ]; then
               echo "- Failed after one rerun: $FAILED"

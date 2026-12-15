@@ -578,7 +578,18 @@ failed one once. A run still going at its deadline is left for the steward or th
 leaves no `Verdict:` line in the milestone opens or comments on the one
 `rollout-alert` tracker issue. It never promotes: the operator does, after the
 review says ship and their spot-checks. A second run on the same day keeps the
-pick and dispatches nothing new. A manual run defaults to `dry_run`.
+pick and dispatches nothing new. A manual run defaults to `dry_run`. Once the review leaves a verdict, it opens
+one tracker issue per version, `Release YY.M.N: device review says ship|hold`,
+assigned to the operator: the weekly step that is theirs (spot-checks and the
+promote, or the call on a hold). When nothing can be picked it alerts instead.
+
+#### `release-milestones.yml`: after the promote
+
+Runs when a `promote.yml` run succeeds. It finds the record tag whose message
+names that run (a partial promote pushes none, so it sets nothing), gives each
+tracker issue in the release's `release_scope.py` list that has no milestone
+the release milestone, and closes the operator's `Release YY.M.N:` issue. Can
+be run by hand with a version.
 
 ### Why Android writes the track instead of promoting
 
