@@ -41,8 +41,9 @@ jobs:
   release-day:
     runs-on: ubuntu-latest
     # The review takes about 25 minutes, longer behind a PR's smoke on the one
-    # phone; a failed run gets one rerun.
-    timeout-minutes: 200
+    # phone; a failed run gets one rerun. Covers the worst case of both waits
+    # (4 x 70 minutes) plus the reporting steps, so Alert always runs.
+    timeout-minutes: 330
     permissions:
       contents: read
       actions: write # dispatches and reruns the review and the smoke
@@ -99,8 +100,9 @@ jobs:
           set -euo pipefail
           repo="$GITHUB_REPOSITORY"
           review_id() {
-            gh api "repos/$repo/actions/workflows/device-review.yml/runs?event=workflow_dispatch&per_page=30" \
-              --jq "[.workflow_runs[] | select(.display_title == \"Device review of build $BUILD\")][0].id // empty"
+            # All pages: later reviews of other builds must not hide this one.
+            gh api --paginate "repos/$repo/actions/workflows/device-review.yml/runs?event=workflow_dispatch&per_page=100" \
+              --jq ".workflow_runs[] | select(.display_title == \"Device review of build $BUILD\") | .id" | head -n 1
           }
           smoke_id() {
             gh api "repos/$repo/actions/workflows/appium-smoke-android.yml/runs?event=workflow_dispatch&branch=build/$BUILD&per_page=5" \
@@ -110,7 +112,9 @@ jobs:
           ensure() {
             local name=$1 finder=$2 id
             shift 2
-            id=$($finder)
+            # A failed lookup must stop here, not look like a missing run and
+            # dispatch a duplicate: set -e does not apply inside $(...).
+            id=$($finder) || return 1
             if [ -n "$id" ]; then
               echo "$id"
               return 0
@@ -120,10 +124,10 @@ jobs:
               return 0
             fi
             # Its output would end up in the id.
-            "$@" >&2
+            "$@" >&2 || return 1
             for _ in $(seq 30); do
               sleep 10
-              id=$($finder)
+              id=$($finder) || return 1
               [ -n "$id" ] && break
             done
             echo "$id"
@@ -145,7 +149,7 @@ jobs:
             fi
             for pass in 1 2; do
               # The watch only waits; the run's own conclusion decides.
-              timeout 80m gh run watch "$id" --repo "$repo" --interval 60 > /dev/null 2>&1 || true
+              timeout 70m gh run watch "$id" --repo "$repo" --interval 60 > /dev/null 2>&1 || true
               read -r conclusion attempt < <(gh run view "$id" --repo "$repo" --json conclusion,attempt \
                 --jq '"\(if (.conclusion // "") == "" then "none" else .conclusion end) \(.attempt)"')
               if [ "$conclusion" = "success" ] || [ "$conclusion" = "none" ] || [ "$attempt" != "1" ] || [ "$pass" = "2" ]; then
@@ -167,15 +171,26 @@ jobs:
           wait_run "Android smoke" "$smoke"
           echo "failed=${failed# }" >> "$GITHUB_OUTPUT"
 
+      # The first token expires after an hour, before the waits end.
+      - uses: actions/create-github-app-token@v3
+        id: app2
+        if: ${{ !cancelled() && env.DRY_RUN != 'true' }}
+        with:
+          client-id: ${{ secrets.BLOKADA_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BLOKADA_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: issue-tracker
+          permission-issues: write
+
       - name: Read the verdict
         id: verdict
         if: steps.runs.outcome == 'success' && env.DRY_RUN != 'true'
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ steps.app2.outputs.token }}
           VERSION: ${{ steps.decide.outputs.version }}
         run: |
           set -euo pipefail
-          desc=$(gh api 'repos/blokadaorg/issue-tracker/milestones?state=open&per_page=100' \
+          desc=$(gh api --paginate 'repos/blokadaorg/issue-tracker/milestones?state=open&per_page=100' \
             --jq ".[] | select(.title == \"$VERSION\") | .description")
           verdict=$(printf '%s\n' "$desc" | sed -n 's/^Verdict: *\([a-z]*\).*/\1/p' | head -n 1)
           echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
@@ -186,6 +201,7 @@ jobs:
         if: >-
           ${{
             !cancelled() && env.DRY_RUN != 'true' && (
+              failure() ||
               steps.decide.outcome != 'success' ||
               steps.runs.outcome == 'failure' ||
               steps.runs.outputs.failed != '' ||
@@ -193,7 +209,7 @@ jobs:
             )
           }}
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ steps.app2.outputs.token || steps.app.outputs.token }}
           ASSIGNEE: ${{ vars.ROLLOUT_ALERT_ASSIGNEE || 'kar' }}
           VERSION: ${{ steps.decide.outputs.version }}
           FAILED: ${{ steps.runs.outputs.failed }}
