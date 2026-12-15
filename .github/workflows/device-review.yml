@@ -282,6 +282,10 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
+          # release-day.yml dispatches this with the workflow token, so the
+          # actor is github-actions[bot]; the action refuses bot actors by
+          # default. Only a workflow in this repo can act as that bot.
+          allowed_bots: 'github-actions[bot]'
           # File tools stay inside the checkout: the runner is a Mac with a
           # login keychain and other checkouts, and what the agent reads can
           # end up in its output. dontAsk denies whatever the allow rules do
