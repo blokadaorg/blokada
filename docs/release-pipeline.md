@@ -488,8 +488,10 @@ desktop app cost the 26.12.1286 ramp two days). It only decides when to ask:
   `scripts/vitals_gate.rb` judges the days since the last step: user-perceived
   crash below 1.09% and ANR below 0.47%, and neither both twice the previous
   version's and 0.2 points above it. From 20% up each day needs 100+ users per
-  version; off 1% the days are pooled. When the rates leave the new version
-  out, crash report counts stand in. From 20% up, every day with full rates
+  version, and a breach counts only when the rate stands for more than one
+  user on the new version (rate times users above 1.5), so one user's ANR
+  cannot halt a ramp; off 1% the days are pooled. When the rates leave the
+  new version out, crash report counts stand in. From 20% up, every day with full rates
   must pass; counts are read only when no day has full rates, and only for
   days whose rates are published and leave the new version out (with no user
   floor). A day with new-version rates under 100 users is never judged on
