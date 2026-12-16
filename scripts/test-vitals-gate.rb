@@ -70,8 +70,28 @@ check("20%: crash at the limit fails") do
 end
 
 check("20%: ANR exactly twice the previous and 0.2 points up fails") do
-  v = vitals(rows: [row("2026-12-12", NEW, anr: 0.004, users: 200), row("2026-12-12", PREV, anr: 0.002, users: 800)])
+  v = vitals(rows: [row("2026-12-12", NEW, anr: 0.004, users: 800), row("2026-12-12", PREV, anr: 0.002, users: 800)])
   judge(v, step: 20).fail?
+end
+
+check("20%: one user's ANR does not halt (build 1286 on 2026-12-14)") do
+  v = vitals(rows: [row("2026-12-12", NEW, anr: 0.0041, users: 200), row("2026-12-12", PREV, anr: 0.0, users: 700)])
+  judge(v, step: 50).pass?
+end
+
+check("20%: one user over the ANR limit does not halt") do
+  v = vitals(rows: [row("2026-12-12", NEW, anr: 0.005, users: 200), row("2026-12-12", PREV, users: 800)])
+  judge(v, step: 20).pass?
+end
+
+check("20%: two users over the ANR limit halt") do
+  v = vitals(rows: [row("2026-12-12", NEW, anr: 0.008, users: 200), row("2026-12-12", PREV, users: 800)])
+  judge(v, step: 20).fail?
+end
+
+check("1%: the pooled sample has no one-user floor") do
+  v = vitals(rows: [row("2026-12-12", NEW, crash: 0.008, users: 150), row("2026-12-12", PREV)])
+  judge(v, step: 1).fail?
 end
 
 check("20%: twice the previous but under 0.2 points up passes") do

@@ -16,6 +16,12 @@ module VitalsGate
   RATIO = 2            # a rate at least twice the previous version's ...
   MARGIN = 0.002       # ... and at least this much above it is a regression
   MIN_USERS = 100      # per version and day, from 20% up
+  # From 20% up a breach must stand for more than one user on the new version
+  # (rate times distinct users). At 200 users one ANR is 0.5%, over the ANR
+  # limit and a "regression" from 0%, so without it one user halts a ramp.
+  # Play rounds the user counts; for a version at 100+ users the estimate for
+  # one user stays at 1.5 or under, and for two users above it.
+  MIN_AFFECTED = 1.5
   # A step's first full Play day publishes its rates about three days after
   # the step, so 72 hours would alert on a healthy ramp.
   ESCALATE_AFTER = 96 * 60 * 60
@@ -102,7 +108,9 @@ module VitalsGate
       [n, p].all? { |r| r["crash_distinct_users"].to_f >= MIN_USERS && r["anr_distinct_users"].to_f >= MIN_USERS }
     end
     unless floored.empty?
-      failures = floored.flat_map { |d, n, p| breaches(n, p).map { |b| "#{d}: #{b}" } }
+      failures = floored.flat_map do |d, n, p|
+        breaches(n, p, min_affected: MIN_AFFECTED).map { |b| "#{d}: #{b}" }
+      end
       return fail(failures.join("; ")) unless failures.empty?
 
       return pass(floored.map { |d, n, p| "#{d}: #{describe(n, p)}" }.join("; "))
@@ -203,13 +211,18 @@ module VitalsGate
     rows.sum { |r| r[rate].to_f * r[users].to_f } / total
   end
 
-  def self.breaches(n, p)
+  # min_affected: the fewest users on the new version a breach must stand for;
+  # n then needs its distinct users. Off 1% the pooled sample is small by
+  # design and has its own hold, so it gets no floor.
+  def self.breaches(n, p, min_affected: 0)
     [
-      ["crash", "user_perceived_crash_rate", CRASH_LIMIT],
-      ["ANR", "user_perceived_anr_rate", ANR_LIMIT]
-    ].filter_map do |name, key, limit|
+      ["crash", "user_perceived_crash_rate", "crash_distinct_users", CRASH_LIMIT],
+      ["ANR", "user_perceived_anr_rate", "anr_distinct_users", ANR_LIMIT]
+    ].filter_map do |name, key, users, limit|
       nv = n[key].to_f
       pv = p[key].to_f
+      next if min_affected.positive? && nv * n[users].to_f <= min_affected
+
       if nv >= limit
         "#{name} #{pct(nv)} is at or over the #{pct(limit)} limit"
       elsif nv >= RATIO * pv && nv >= pv + MARGIN
