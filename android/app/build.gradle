@@ -85,6 +85,9 @@ android {
             }
 
             minifyEnabled true
+            // Drops resources that no code or manifest references. Play's R8
+            // check flags a release without it.
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
 
             ndk {
@@ -98,6 +101,8 @@ android {
             matchingFallbacks = ['release']
             debuggable = true
             minifyEnabled false
+            // Resource shrinking needs code shrinking, which beta turns off.
+            shrinkResources false
         }
     }
 
