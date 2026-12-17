@@ -47,6 +47,8 @@ class VpnConfig {
   final String leaseVip4;
   final String leaseVip6;
   final Set<String> bypassedPackages;
+  // Base64 WireGuard preshared key, null when the lease has none (psk.dart).
+  final String? presharedKey;
 
   VpnConfig({
     required this.devicePrivateKey,
@@ -59,6 +61,7 @@ class VpnConfig {
     required this.leaseVip4,
     required this.leaseVip6,
     required this.bypassedPackages,
+    this.presharedKey,
   });
 
   bool isSame(VpnConfig other) {
@@ -71,6 +74,7 @@ class VpnConfig {
         gatewayPort == other.gatewayPort &&
         leaseVip4 == other.leaseVip4 &&
         leaseVip6 == other.leaseVip6 &&
+        presharedKey == other.presharedKey &&
         const SetEquality().equals(bypassedPackages, other.bypassedPackages);
   }
 }

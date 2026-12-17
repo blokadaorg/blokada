@@ -40,6 +40,12 @@ class OpsVpnConfig {
   late String leaseVip4;
   late String leaseVip6;
   late List<String?> bypassedPackages;
+  late String? presharedKey;
+}
+
+class OpsMlkemEncapsulation {
+  late Uint8List sharedSecret;
+  late Uint8List ciphertext;
 }
 
 class OpsInstalledApp {
@@ -53,6 +59,12 @@ abstract class PlusOps {
 
   @async
   OpsKeypair doGenerateKeypair();
+
+  // Preshared key: ML-KEM-768 encapsulation to a gateway's key, or null when
+  // the platform has no ML-KEM.
+
+  @async
+  OpsMlkemEncapsulation? doMlkemEncapsulate(Uint8List publicKey);
 
   // Gateway
 

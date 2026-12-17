@@ -30,6 +30,7 @@ class JsonGateway {
   //late ActiveUntil expires;
   late List<String>? tags;
   late String? country;
+  late String? mlkemPublicKey;
 
   JsonGateway({
     required this.publicKey,
@@ -42,6 +43,7 @@ class JsonGateway {
     //required this.expires,
     this.tags,
     this.country,
+    this.mlkemPublicKey,
   });
 
   JsonGateway.fromJson(Map<String, dynamic> json) {
@@ -56,6 +58,7 @@ class JsonGateway {
       //expires = ActiveUntil.fromJson(json['expires']);
       tags = json['tags']?.cast<String>();
       country = json['country'];
+      mlkemPublicKey = json['mlkem_public_key'];
     } on TypeError catch (e) {
       throw JsonError(json, e);
     }
@@ -73,6 +76,7 @@ class JsonGateway {
     //data['expires'] = expires.toJson();
     data['tags'] = tags;
     data['country'] = country;
+    data['mlkem_public_key'] = mlkemPublicKey;
     return data;
   }
 
@@ -85,6 +89,7 @@ class JsonGateway {
         ipv6,
         port,
         country,
+        mlkemPublicKey: mlkemPublicKey,
       );
 }
 

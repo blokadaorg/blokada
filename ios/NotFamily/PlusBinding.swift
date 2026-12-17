@@ -11,6 +11,7 @@
 //
 
 import Foundation
+import CryptoKit
 import Factory
 import Combine
 import Flutter
@@ -201,6 +202,25 @@ class PlusBinding: PlusOps {
         )
         #endif
         completion(.success(currentKeypair))
+    }
+
+    // ML-KEM-768 encapsulation for the WireGuard preshared key. CryptoKit has
+    // ML-KEM from iOS 26 only; older devices answer nil and lease without one.
+    func doMlkemEncapsulate(publicKey: FlutterStandardTypedData, completion: @escaping (Result<OpsMlkemEncapsulation?, any Error>) -> Void) {
+        guard #available(iOS 26.0, *) else {
+            return completion(.success(nil))
+        }
+        do {
+            let key = try MLKEM768.PublicKey(rawRepresentation: publicKey.data)
+            let result = try key.encapsulate()
+            let secret = result.sharedSecret.withUnsafeBytes { Data($0) }
+            completion(.success(OpsMlkemEncapsulation(
+                sharedSecret: FlutterStandardTypedData(bytes: secret),
+                ciphertext: FlutterStandardTypedData(bytes: result.encapsulated)
+            )))
+        } catch {
+            completion(.failure(error))
+        }
     }
 
     func doGetInstalledApps(completion: @escaping (Result<[OpsInstalledApp], any Error>) -> Void) {

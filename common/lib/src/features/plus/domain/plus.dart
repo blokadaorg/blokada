@@ -10,6 +10,7 @@ import 'package:common/src/features/plus/domain/bypass/bypass.dart';
 import 'package:common/src/features/plus/domain/gateway/gateway.dart';
 import 'package:common/src/features/plus/domain/keypair/keypair.dart';
 import 'package:common/src/features/plus/domain/lease/lease.dart';
+import 'package:common/src/features/plus/domain/psk/psk.dart';
 import 'package:common/src/features/plus/domain/vpn/vpn.dart';
 import 'package:common/src/features/plus/ui/device_limit_sheet.dart';
 import 'dart:async';
@@ -28,6 +29,7 @@ abstract class PlusChannel
         GatewayChannel,
         KeypairChannel,
         LeaseChannel,
+        PskChannel,
         VpnChannel,
         BypassChannel {
   Future<void> doPlusEnabledChanged(bool plusEnabled);
@@ -38,6 +40,7 @@ class PlusModule with Module {
   Submodules onRegisterSubmodules() async => [
         KeypairModule(),
         GatewayModule(),
+        PskModule(),
         LeaseModule(),
         VpnModule(),
         BypassModule(),

@@ -50,9 +50,18 @@ data class BlockaConfig(
     val vpnEnabled: Boolean,
     val tunnelEnabled: Boolean = false,
     val bypassedAppIds: List<String> = emptyList(),
+    // Base64 WireGuard preshared key for this lease, null when it has none.
+    val presharedKey: String? = null,
 ) {
     fun lease() = lease!!
     fun gateway() = gateway!!
+
+    // The engine logs this config, so leave out the account ID and the keys.
+    override fun toString() =
+        "BlockaConfig(publicKey=$publicKey, " +
+            "device=$keysGeneratedForDevice, lease=$lease, gateway=$gateway, " +
+            "vpnEnabled=$vpnEnabled, tunnelEnabled=$tunnelEnabled, " +
+            "bypassedAppIds=$bypassedAppIds, presharedKey=${if (presharedKey != null) "set" else "none"})"
 }
 
 // These settings are never backed up to the cloud

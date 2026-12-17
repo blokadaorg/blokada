@@ -50,7 +50,8 @@ object WgTunnel {
         privateKey: String,
         lease: LegacyLease,
         gateway: LegacyGateway,
-        bypassedAppIds: List<String>
+        bypassedAppIds: List<String>,
+        presharedKey: String?,
     ) {
         log.v("Starting WG tunnel for: ${gateway.country}")
 
@@ -73,6 +74,7 @@ object WgTunnel {
         val peerBuilder = Peer.Builder()
             .setPublicKey(Key.fromBase64(gateway.publicKey))
             .setEndpoint(InetEndpoint.parse("${gateway.ipv4}:51820"))
+        if (presharedKey != null) peerBuilder.setPreSharedKey(Key.fromBase64(presharedKey))
 
         ALLOWED_IPS.forEach {
             peerBuilder.addAllowedIp(InetNetwork.parse(it))

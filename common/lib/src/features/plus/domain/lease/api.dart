@@ -69,11 +69,14 @@ class JsonLeasePayload {
   late String publicKey;
   late String gatewayId;
   late String? alias;
+  // Base64 ML-KEM ciphertext of the WireGuard preshared key (psk.dart).
+  late String? pskCiphertext;
 
   JsonLeasePayload({
     required this.publicKey,
     required this.gatewayId,
     this.alias,
+    this.pskCiphertext,
   });
 
   Map<String, dynamic> toJson() => {
@@ -81,6 +84,7 @@ class JsonLeasePayload {
         'public_key': publicKey,
         'gateway_id': gatewayId,
         'alias': alias,
+        if (pskCiphertext != null) 'psk_ciphertext': pskCiphertext,
       };
 }
 
@@ -110,12 +114,14 @@ class LeaseApi {
   }
 
   Future<JsonLease> postLease(Marker m, String deviceAlias,
-      String keypairPublicKey, String gatewayId) async {
+      String keypairPublicKey, String gatewayId,
+      {String? pskCiphertext}) async {
     try {
       final payload = JsonLeasePayload(
         publicKey: keypairPublicKey,
         gatewayId: gatewayId,
         alias: deviceAlias,
+        pskCiphertext: pskCiphertext,
       );
 
       final result = await _api.request(ApiEndpoint.postLeaseV2, m,

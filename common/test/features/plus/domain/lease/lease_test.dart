@@ -7,6 +7,7 @@ import 'package:common/src/platform/stage/stage.dart';
 import 'package:common/src/features/plus/domain/gateway/gateway.dart';
 import 'package:common/src/features/plus/domain/keypair/keypair.dart';
 import 'package:common/src/features/plus/domain/lease/lease.dart';
+import 'package:common/src/features/plus/domain/psk/psk.dart';
 import 'package:common/src/features/plus/domain/plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mockito/annotations.dart';
@@ -28,6 +29,7 @@ import 'fixtures.dart';
   MockSpec<CurrentKeypairValue>(),
   MockSpec<Persistence>(),
   MockSpec<DeviceStore>(),
+  MockSpec<PskActor>(),
 ])
 import 'lease_test.mocks.dart';
 
@@ -161,6 +163,8 @@ void main() {
 
         final gateway = MockGatewayActor();
         Core.register<GatewayActor>(gateway);
+        Core.register(GatewaysValue());
+        Core.register<PskActor>(MockPskActor());
 
         // No leases at first
         final subject = LeaseActor();
@@ -172,6 +176,98 @@ void main() {
         verify(json.postLease(any, any, any, any)).called(1);
         expect(currentLease.present, isNotNull);
         expect(currentLease.present!.alias, "Solar quokka");
+      });
+    });
+
+    group("newLease preshared key", () {
+      const gatewayId = "sSYTK8M4BOzuFpEPo2QXEzTZ+TDT5XMOzhN2Xk7A5B4=";
+      const devicePk = "6fJ02Kot2groEpWk5c2onSHm0as3K2GJ2ljE9f70TFk=";
+      final key = PresharedKey(
+        devicePublicKey: devicePk,
+        gatewayPublicKey: gatewayId,
+        mlkemKeyHash: "hash",
+        ciphertext: "ct",
+        psk: "psk",
+      );
+
+      Future<(LeaseActor, MockLeaseApi, MockPskActor, LeasesValue)> setup(
+        Marker m,
+        PresharedKey? psk,
+      ) async {
+        Core.register<StageStore>(MockStageStore());
+        final device = MockDeviceStore();
+        when(device.deviceAlias).thenReturn("Solar quokka");
+        Core.register<DeviceStore>(device);
+        Core.register<LeaseChannel>(MockLeaseChannel());
+        final json = MockLeaseApi();
+        when(json.getLeases(any)).thenAnswer((_) => Future.value(fixtureLeaseEntries));
+        Core.register<LeaseApi>(json);
+        Core.register<Persistence>(MockPersistence(), tag: Persistence.secure);
+        final pk = PublicKeyProvidedValue();
+        pk.change(m, devicePk);
+        Core.register(pk);
+        Core.register(CurrentLeaseValue());
+        final leases = LeasesValue();
+        Core.register(leases);
+        Core.register<GatewayActor>(MockGatewayActor());
+        Core.register(GatewaysValue());
+        final pskActor = MockPskActor();
+        when(pskActor.forLease(any, any, any, any)).thenAnswer((_) async => psk);
+        Core.register<PskActor>(pskActor);
+        return (LeaseActor(), json, pskActor, leases);
+      }
+
+      List<dynamic> sentCiphertexts(MockLeaseApi json) => verify(
+        json.postLease(any, any, any, any, pskCiphertext: captureAnyNamed('pskCiphertext')),
+      ).captured;
+
+      test("sends the ciphertext and keeps the key after the post", () async {
+        await withTrace((m) async {
+          final (subject, json, psk, _) = await setup(m, key);
+          await subject.newLease(gatewayId, m);
+          expect(sentCiphertexts(json), ["ct"]);
+          verify(psk.save(key, any)).called(1);
+          verifyNever(psk.forget(any, any, any));
+        });
+      });
+
+      test("does not keep the key when the post fails", () async {
+        await withTrace((m) async {
+          final (subject, json, psk, _) = await setup(m, key);
+          when(
+            json.postLease(any, any, any, any, pskCiphertext: anyNamed('pskCiphertext')),
+          ).thenThrow(Exception("api down"));
+          await expectLater(subject.newLease(gatewayId, m), throwsException);
+          verifyNever(psk.save(any, any));
+          verifyNever(psk.forget(any, any, any));
+        });
+      });
+
+      test("resends the same ciphertext after too many leases", () async {
+        await withTrace((m) async {
+          final (subject, json, psk, leases) = await setup(m, key);
+          await leases.change(m, fixtureLeaseEntries.map((it) => it.toLease).toList());
+          var calls = 0;
+          when(
+            json.postLease(any, any, any, any, pskCiphertext: anyNamed('pskCiphertext')),
+          ).thenAnswer((_) async {
+            if (calls++ == 0) throw TooManyLeasesException();
+            return fixtureLeaseEntries.first;
+          });
+          await subject.newLease(gatewayId, m);
+          expect(sentCiphertexts(json), ["ct", "ct"]);
+          verify(psk.save(key, any)).called(1);
+        });
+      });
+
+      test("a lease without a key drops the stored one", () async {
+        await withTrace((m) async {
+          final (subject, json, psk, _) = await setup(m, null);
+          await subject.newLease(gatewayId, m);
+          expect(sentCiphertexts(json), [null]);
+          verify(psk.forget(devicePk, gatewayId, any)).called(1);
+          verifyNever(psk.save(any, any));
+        });
       });
     });
 
