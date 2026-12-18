@@ -116,6 +116,55 @@ void main() {
       });
     });
 
+    test("restoreFromKeyWillLoadAccountWithoutAnyModal", () async {
+      await withTrace((m) async {
+        final stage = MockStageStore();
+        Core.register<StageStore>(stage);
+
+        final persistence = MockPersistence();
+        Core.register<Persistence>(persistence, tag: Persistence.secure);
+
+        final json = MockAccountApi();
+        when(json.getAccount(any, any)).thenAnswer((_) =>
+            Future.value(JsonAccount.fromJson(jsonDecode(fixtureJsonAccount))));
+        Core.register<AccountApi>(json);
+
+        final subject = AccountStore();
+        await subject.restoreFromKey("MockedMocked", m);
+
+        verify(json.getAccount("mockedmocked", m)).called(1);
+        verify(persistence.saveJson(any, keyAccount, any, isBackup: true)).called(1);
+        expect(subject.account!.id, "mockedmocked");
+        expect(subject.account!.type, AccountType.cloud);
+        // Startup on a new phone: the user did not ask for anything.
+        verifyNever(stage.showModal(any, any));
+        verifyNever(stage.setRoute(any, any));
+      });
+    });
+
+    test("restoreFromKeyWillRejectAccountOfOtherFlavor", () async {
+      await withTrace((m) async {
+        Core.register<StageStore>(MockStageStore());
+        final persistence = MockPersistence();
+        Core.register<Persistence>(persistence, tag: Persistence.secure);
+
+        final json = MockAccountApi();
+        when(json.getAccount(any, any)).thenAnswer((_) => Future.value(JsonAccount(
+              id: "familyacct1",
+              activeUntil: "2099-01-01T00:00:00Z",
+              active: true,
+              type: AccountType.family.name,
+            )));
+        Core.register<AccountApi>(json);
+
+        final subject = AccountStore();
+        await expectLater(
+            subject.restoreFromKey("familyacct1", m), throwsA(isA<InvalidAccountId>()));
+        verifyNever(persistence.saveJson(any, any, any, isBackup: anyNamed("isBackup")));
+        expect(subject.account, null);
+      });
+    });
+
     test("restoreWillNotPersistAccountOfOtherFlavor", () async {
       await withTrace((m) async {
         Core.register<StageStore>(MockStageStore());
