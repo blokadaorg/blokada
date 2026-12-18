@@ -146,6 +146,9 @@ class CommandStore with Logging, Actor implements CommandEvents {
       case CommandName.account:
         return _account.account?.id;
       case CommandName.pause:
+        // "local": the Android stuck tunnel prompt, which must work when the
+        // network blocks the cloud API (#381).
+        if (p1 == "local") return await _appStart.pauseAppLocalFirst(m);
         return await _appStart.pauseAppIndefinitely(m);
       case CommandName.unpause:
         return await _appStart.unpauseApp(m);
@@ -179,8 +182,7 @@ class CommandStore with Logging, Actor implements CommandEvents {
         // this build does not know still opens the chat, without the alert.
         _ensureParam(p1);
         final alert = _lowercaseModals[p1!.toLowerCase()]?.name;
-        return await Core.get<SupportActor>()
-            .askSupport(m, SupportEvent.errorHelp, alert: alert);
+        return await Core.get<SupportActor>().askSupport(m, SupportEvent.errorHelp, alert: alert);
       case CommandName.schedulerPing:
         await _scheduler.pingFromBackground(m);
         return;

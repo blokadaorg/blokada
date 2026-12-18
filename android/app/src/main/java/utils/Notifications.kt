@@ -13,6 +13,7 @@
 package utils
 
 import android.content.Context
+import android.app.PendingIntent
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import model.BlokadaException
@@ -334,3 +335,32 @@ fun notificationFromId(id: Int): NotificationPrototype {
         else -> throw BlokadaException("unknown notification id")
     }
 }
+
+// Blokada Plus is on but the network passes no traffic through the tunnel
+// (#381). The action pauses protection; the receiver lives in the six-only
+// engine source set, so it is addressed by name.
+const val STUCK_TUNNEL_PAUSE_RECEIVER = "engine.StuckTunnelPauseReceiver"
+
+class StuckTunnelNotification : NotificationPrototype(
+    28, NotificationChannels.BLOCKA,
+    create = { ctx ->
+        val b = NotificationCompat.Builder(ctx)
+        val body = ctx.getString(R.string.notification_stuck_tunnel_body)
+        b.setContentTitle(ctx.getString(R.string.notification_stuck_tunnel_header))
+        b.setContentText(body)
+        b.setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        b.setSmallIcon(R.drawable.ic_stat_blokada)
+        b.setPriority(NotificationCompat.PRIORITY_MAX)
+        b.setVibrate(LongArray(0))
+
+        val intentActivity = Intent(ctx, MainActivity::class.java)
+        b.setContentIntent(ctx.getPendingIntentForActivity(intentActivity, 0))
+
+        val pauseIntent = Intent().setClassName(ctx, STUCK_TUNNEL_PAUSE_RECEIVER)
+        val piPause = PendingIntent.getBroadcast(
+            ctx, 28, pauseIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        b.addAction(0, ctx.getString(R.string.notification_stuck_tunnel_action_pause), piPause)
+    }
+)

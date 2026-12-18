@@ -19,6 +19,14 @@ part 'start.g.dart';
 
 const String _keyTimer = "app:pause";
 const String _keyAutoStart = "app:autoStart";
+const String _keyCloudPause = "app:cloudPause";
+
+/// Set while a pause is done on this device but not yet on the cloud (#381).
+/// Persisted: Android may kill the app once the VPN is down, and a restart
+/// that reads the still-active cloud device would turn the VPN back on.
+class PendingCloudPauseValue extends BoolPersistedValue {
+  PendingCloudPauseValue() : super("app:pending_cloud_pause");
+}
 
 class AccountTypeException implements Exception {}
 
@@ -37,6 +45,7 @@ abstract class AppStartStoreBase with Store, Logging, Actor {
   late final _modal = Core.get<CurrentModalValue>();
   late final _stage = Core.get<StageStore>();
   late final _ping = Core.get<BlockawebPingValue>();
+  late final _pendingCloudPause = Core.get<PendingCloudPauseValue>();
 
   AppStartStoreBase() {
     _app.addOn(appStatusChanged, onAppStatus);
@@ -44,6 +53,7 @@ abstract class AppStartStoreBase with Store, Logging, Actor {
 
   onRegister() {
     Core.register<AppStartStore>(this as AppStartStore);
+    Core.register<PendingCloudPauseValue>(PendingCloudPauseValue());
     reactionOnStore((_) => _device.pausedForSeconds, _rescheduleUnpause);
   }
 
@@ -52,6 +62,20 @@ abstract class AppStartStoreBase with Store, Logging, Actor {
   bool _cloudPermCheckSettled = false;
   bool _plusPermEnabled = false;
   bool _didShowForegroundDnsOnboarding = false;
+
+  // Mirrors PendingCloudPauseValue, loaded once in startApp, so the normal
+  // pause and unpause paths never wait on persistence.
+  bool _pending = false;
+
+  // Unpauses in progress (they can overlap), so the cloud pause job neither
+  // starts nor re-arms behind any of them.
+  int _unpausing = 0;
+
+  // The cloud pause attempt in flight, so an unpause can wait for it.
+  Future<void>? _cloudPauseInFlight;
+  Duration _cloudPauseRetryDelay = _cloudPauseRetryMin;
+  static const _cloudPauseRetryMin = Duration(seconds: 30);
+  static const _cloudPauseRetryMax = Duration(minutes: 5);
 
   @observable
   Duration? pausedFor;
@@ -70,8 +94,9 @@ abstract class AppStartStoreBase with Store, Logging, Actor {
     if (_device.pausedForSeconds > 0) {
       pausedFor = Duration(seconds: _device.pausedForSeconds);
       pausedUntil = DateTime.now().add(pausedFor!);
-      _scheduler
-          .addOrUpdate(Job(_keyTimer, Markers.timer, before: pausedUntil!, callback: unpauseApp));
+      _scheduler.addOrUpdate(
+        Job(_keyTimer, Markers.timer, before: pausedUntil!, callback: unpauseApp),
+      );
     } else {
       _scheduler.stop(Markers.timer, _keyTimer);
       pausedFor = null;
@@ -103,9 +128,14 @@ abstract class AppStartStoreBase with Store, Logging, Actor {
         }
         if (_device.cloudEnabled == true) {
           // Just got the perms, auto start the app
-          await _scheduler.addOrUpdate(Job(_keyAutoStart, Markers.ui,
+          await _scheduler.addOrUpdate(
+            Job(
+              _keyAutoStart,
+              Markers.ui,
               before: DateTime.now().add(const Duration(seconds: 1)), // Wait a bit at startup
-              callback: unpauseApp));
+              callback: _autoStart,
+            ),
+          );
         }
       } else {
         // Just lost the perms, show the perms screen
@@ -158,6 +188,15 @@ abstract class AppStartStoreBase with Store, Logging, Actor {
       log(m).i("Start at: ${DateTime.now()}");
 
       // TODO: get rid of this start procedure, we start in modules.dart now
+      // Before init starts, so the status never reads active from the cloud
+      // device while a local pause is still pending there.
+      await _loadPending(m);
+      if (_pending) {
+        log(m).i("Restoring a pause still pending on the cloud");
+        _paused = true;
+        await _app.appPaused(true, m);
+        await _scheduleCloudPause(m, immediate: true);
+      }
       await _app.initStarted(m);
       await _app.initCompleted(m);
     });
@@ -166,6 +205,8 @@ abstract class AppStartStoreBase with Store, Logging, Actor {
   @action
   Future<void> pauseAppUntil(Duration duration, Marker m) async {
     return await log(m).trace("pauseAppUntil", (m) async {
+      // Already paused on this device; the cloud job finishes the pause.
+      if (_pending) return;
       try {
         await _app.reconfiguring(m);
         await _pauseApp(m, pauseDuration: duration);
@@ -181,6 +222,8 @@ abstract class AppStartStoreBase with Store, Logging, Actor {
   @action
   Future<void> pauseAppIndefinitely(Marker m) async {
     return await log(m).trace("pauseAppIndefinitely", (m) async {
+      // Already paused on this device; the cloud job finishes the pause.
+      if (_pending) return;
       try {
         await _app.reconfiguring(m);
         await _pauseApp(m);
@@ -194,9 +237,138 @@ abstract class AppStartStoreBase with Store, Logging, Actor {
     });
   }
 
+  /// Pauses from the Android stuck tunnel prompt (#381), where the network may
+  /// not reach the cloud API (captive portal). Unlike [pauseAppIndefinitely],
+  /// which stops the VPN only after the cloud accepts the pause, this stops
+  /// the VPN first and pauses the cloud in the background, retrying until it
+  /// lands. Returns once the VPN is stopping, without waiting for the cloud.
+  /// Not an @action: it changes no observable, and keeps start.g.dart as is.
+  Future<void> pauseAppLocalFirst(Marker m) async {
+    return await log(m).trace("pauseAppLocalFirst", (m) async {
+      if (Core.act.isFamily || !_app.conditions.accountIsPlus) {
+        return await pauseAppIndefinitely(m);
+      }
+      if (_pending) return;
+
+      // Paused before the VPN stops: with the cloud still enabled, a VPN-down
+      // status would otherwise read activatedCloud and bring Plus back up.
+      await _setPending(m, true);
+      _paused = true;
+      await _app.appPaused(true, m);
+      try {
+        await _plus.reactToAppPause(false, m);
+      } catch (e) {
+        await _setPending(m, false);
+        _paused = false;
+        await _app.appPaused(false, m);
+        rethrow;
+      }
+      _cloudPauseRetryDelay = _cloudPauseRetryMin;
+      await _scheduleCloudPause(m, immediate: true);
+    });
+  }
+
+  // Loads the persisted flag once. Startup can auto start before startApp,
+  // so both wait on the same load.
+  Future<bool>? _pendingLoad;
+
+  // Callers read [_pending] after it: it is current, the load result is not.
+  Future<void> _loadPending(Marker m) {
+    // A failed load is not cached, so the next caller fetches again.
+    return _pendingLoad ??= _pendingCloudPause.fetch(m).then((it) => _pending = it).catchError((
+      Object e,
+    ) {
+      _pendingLoad = null;
+      throw e;
+    });
+  }
+
+  // A pause pending on the cloud still reads as cloud enabled; the user
+  // paused, so do not auto start.
+  Future<bool> _autoStart(Marker m) async {
+    await _loadPending(m);
+    if (_pending) return false;
+    return await unpauseApp(m);
+  }
+
+  // Setting is saved first: if the save fails the pause does not start, so
+  // memory and storage cannot disagree. Clearing is best effort: a resume
+  // must not fail over it, and a stale saved flag only replays a pause the
+  // cloud already has or retries one that never landed.
+  Future<void> _setPending(Marker m, bool pending) async {
+    if (_pending == pending) return;
+    if (pending) {
+      await _pendingCloudPause.change(m, true);
+      _pending = true;
+      return;
+    }
+    _pending = false;
+    try {
+      await _pendingCloudPause.change(m, false);
+    } catch (e) {
+      log(m).w("Could not clear the pending cloud pause: $e");
+    }
+  }
+
+  Future<void> _scheduleCloudPause(Marker m, {bool immediate = false}) async {
+    await _scheduler.addOrUpdate(
+      Job(
+        _keyCloudPause,
+        m,
+        before: DateTime.now().add(immediate ? Duration.zero : _cloudPauseRetryDelay),
+        callback: _cloudPauseJob,
+      ),
+      immediate: immediate,
+    );
+  }
+
+  // Catches its own errors: a throwing job stops after a few scheduler retries.
+  Future<bool> _cloudPauseJob(Marker m) async {
+    if (!_paused || !_pending || _unpausing > 0) return false;
+    final attempt = _pauseApp(m);
+    _cloudPauseInFlight = attempt;
+    try {
+      await attempt;
+      await _setPending(m, false);
+      log(m).i("Cloud pause landed");
+    } catch (e) {
+      // An unpause that started meanwhile owns the cloud state now.
+      if (_unpausing > 0) return false;
+      log(m).w("Cloud pause failed, retrying in $_cloudPauseRetryDelay: $e");
+      await _scheduleCloudPause(m);
+      final next = _cloudPauseRetryDelay * 2;
+      _cloudPauseRetryDelay = next > _cloudPauseRetryMax ? _cloudPauseRetryMax : next;
+    } finally {
+      if (identical(_cloudPauseInFlight, attempt)) _cloudPauseInFlight = null;
+    }
+    return false;
+  }
+
   @action
   Future<bool> unpauseApp(Marker m) async {
     await log(m).trace("unpauseApp", (m) async {
+      // A late cloud pause after this unpause would leave the cloud paused
+      // under an active app: stop retrying and let an attempt in flight end.
+      _unpausing++;
+      await _scheduler.stop(m, _keyCloudPause);
+      final inFlight = _cloudPauseInFlight;
+      if (inFlight != null) {
+        try {
+          await inFlight;
+        } catch (_) {
+          // Its failure is handled by the job; only its end matters here.
+        }
+      }
+      if (_pending) {
+        // A failed attempt may have paused the cloud before its refresh
+        // failed, leaving the cached state enabled and the enable below a
+        // no-op. Refresh first; offline, the cloud most likely never paused.
+        try {
+          await _device.fetch(m, force: true);
+        } catch (e) {
+          log(m).w("Could not refresh the device before resuming: $e");
+        }
+      }
       try {
         pausedFor = null;
         pausedUntil = null;
@@ -205,6 +377,7 @@ abstract class AppStartStoreBase with Store, Logging, Actor {
         if (!Core.act.isFamily) await _plus.reactToAppPause(true, m);
         _paused = false;
         await _app.appPaused(false, m);
+        await _setPending(m, false);
       } on AccountTypeException {
         try {
           await _payment.openPaymentScreen(m);
@@ -228,6 +401,11 @@ abstract class AppStartStoreBase with Store, Logging, Actor {
       } catch (e) {
         await _permStore.syncPerms(m);
         rethrow;
+      } finally {
+        _unpausing--;
+        // Still paused once the last unpause ended (it failed): keep pausing
+        // the cloud.
+        if (_unpausing == 0 && _pending) await _scheduleCloudPause(m);
       }
     });
     return false;
@@ -278,7 +456,8 @@ abstract class AppStartStoreBase with Store, Logging, Actor {
 
   bool _shouldShowEssentialsOnboardBeforePaywall() {
     if (!Core.act.isIos || !_account.isFreemium) return false;
-    final order = _account.account?.jsonAccount.getEssentialsOnboardingOrder() ??
+    final order =
+        _account.account?.jsonAccount.getEssentialsOnboardingOrder() ??
         EssentialsOnboardingOrder.afterPaywall;
     return order == EssentialsOnboardingOrder.beforePaywall;
   }
