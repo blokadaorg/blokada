@@ -126,6 +126,7 @@ object EngineService {
                         config.lease(),
                         config.gateway(),
                         config.user.bypassedAppIds,
+                        config.user.presharedKey,
                     )
                     state.plusMode(config)
                 }

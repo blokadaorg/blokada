@@ -20,8 +20,13 @@ class Gateway {
   final int port;
   final String? country;
 
+  /// Base64 ML-KEM-768 public key for WireGuard preshared keys, or null when
+  /// the gateway doesn't offer them yet.
+  final String? mlkemPublicKey;
+
   Gateway(this.publicKey, this.region, this.location, this.resourceUsagePercent,
-      this.ipv4, this.ipv6, this.port, this.country);
+      this.ipv4, this.ipv6, this.port, this.country,
+      {this.mlkemPublicKey});
 
   // Location with capitalized each word
   String get niceName => location

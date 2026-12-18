@@ -19,9 +19,11 @@ import channel.plus.OpsGateway
 import channel.plus.OpsInstalledApp
 import channel.plus.OpsKeypair
 import channel.plus.OpsLease
+import channel.plus.OpsMlkemEncapsulation
 import channel.plus.OpsVpnConfig
 import channel.plus.PlusOps
 import engine.EngineService
+import engine.MlkemService
 import engine.KeypairService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -98,6 +100,7 @@ object PlusBinding : PlusOps {
                     vpnEnabled = active,
                     tunnelEnabled = active,
                     bypassedAppIds = vpn.bypassedPackages.filterNotNull(),
+                    presharedKey = vpn.presharedKey,
                 )
                 engine.updateConfig(user = user)
             }
@@ -178,6 +181,20 @@ object PlusBinding : PlusOps {
             privateKey = keypair.first,
         )
         callback(Result.success(converted))
+    }
+
+    // Preshared key
+
+    override fun doMlkemEncapsulate(
+        publicKey: ByteArray,
+        callback: (Result<OpsMlkemEncapsulation?>) -> Unit
+    ) {
+        try {
+            val (secret, ciphertext) = MlkemService.encapsulate(publicKey)
+            callback(Result.success(OpsMlkemEncapsulation(secret, ciphertext)))
+        } catch (e: Exception) {
+            callback(Result.failure(e))
+        }
     }
 
     // Plus

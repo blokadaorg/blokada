@@ -12,6 +12,7 @@ import 'package:common/src/features/plus/domain/keypair/keypair.dart';
 import 'package:common/src/features/plus/domain/lease/lease.dart';
 import 'package:common/src/features/plus/domain/vpn/vpn.dart';
 import 'package:common/src/features/plus/domain/plus.dart';
+import 'package:common/src/features/plus/domain/psk/psk.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mockito/annotations.dart';
 import 'package:mockito/mockito.dart';
@@ -34,6 +35,7 @@ import 'lease/fixtures.dart';
   MockSpec<StageStore>(),
   MockSpec<PlusChannel>(),
   MockSpec<AccountStore>(),
+  MockSpec<PskActor>(),
 ])
 import 'plus_test.mocks.dart';
 
@@ -63,6 +65,8 @@ void main() {
 
         final plusEnabled = PlusEnabledValue();
         Core.register(plusEnabled);
+
+        Core.register<PskActor>(MockPskActor());
 
         final subject = PlusActor();
         expect(plusEnabled.present, null);
@@ -121,6 +125,8 @@ void main() {
         final plusEnabled = PlusEnabledValue();
         Core.register(plusEnabled);
 
+        Core.register<PskActor>(MockPskActor());
+
         final subject = PlusActor();
 
         await subject.newPlus("some gateway id", m);
@@ -155,6 +161,8 @@ void main() {
 
         final plusEnabled = PlusEnabledValue();
         Core.register(plusEnabled);
+
+        Core.register<PskActor>(MockPskActor());
 
         final subject = PlusActor();
 
@@ -212,11 +220,86 @@ void main() {
         final plusEnabled = PlusEnabledValue();
         Core.register(plusEnabled);
 
+        Core.register<PskActor>(MockPskActor());
+
         final subject = PlusActor();
 
         await subject.switchPlus(true, m);
         verify(vpn.turnVpnOn(any)).called(1);
         verify(lease.fetch(any, noRetry: true));
+      });
+    });
+
+    test("switchPlusKeepsAPskSavedBeforeARenewalError", () async {
+      await withTrace((m) async {
+        final persistence = MockPersistence();
+        Core.register<Persistence>(persistence, tag: Persistence.secure);
+        Core.register<Persistence>(persistence);
+
+        final device = MockDeviceStore();
+        when(device.currentDeviceTag).thenReturn("some device tag");
+        Core.register<DeviceStore>(device);
+
+        final currentGateway = CurrentGatewayValue();
+        await currentGateway.change(m, fixtureGatewayEntries.first.toGateway);
+        Core.register(currentGateway);
+
+        final gateway = MockGatewayActor();
+        Core.register<GatewayActor>(gateway);
+
+        final currentKeypair = CurrentKeypairValue();
+        await currentKeypair.change(m, Fixtures.keypair);
+        Core.register(currentKeypair);
+
+        final keypair = MockKeypairActor();
+        Core.register<KeypairActor>(keypair);
+
+        final bypassed = BypassedPackagesValue();
+        await bypassed.change(m, <String>{});
+        Core.register(bypassed);
+
+        final ops = MockPlusOps();
+        Core.register<PlusOps>(ops);
+
+        final app = MockAppStore();
+        Core.register<AppStore>(app);
+
+        final currentLease = CurrentLeaseValue();
+        await currentLease.change(m, fixtureLeaseEntries.first.toLease);
+        Core.register(currentLease);
+
+        final lease = MockLeaseActor();
+        Core.register<LeaseActor>(lease);
+
+        final vpn = MockVpnActor();
+        Core.register<VpnActor>(vpn);
+
+        final plusEnabled = PlusEnabledValue();
+        Core.register(plusEnabled);
+
+        // The renewal posts and saves the key, then its lease fetch fails.
+        final key = PresharedKey(
+          devicePublicKey: Fixtures.keypair.publicKey,
+          gatewayPublicKey: fixtureGatewayEntries.first.toGateway.publicKey,
+          mlkemKeyHash: "hash",
+          ciphertext: "ct",
+          psk: "psk",
+        );
+        var saved = false;
+        final psk = MockPskActor();
+        when(psk.stored(any, any, any)).thenAnswer((_) async => saved ? key : null);
+        when(psk.forLease(any, any, any, any)).thenAnswer((_) async => key);
+        when(lease.newLease(any, any)).thenAnswer((_) async {
+          saved = true;
+          throw Exception("fetch failed");
+        });
+        Core.register<PskActor>(psk);
+
+        final subject = PlusActor();
+
+        await subject.switchPlus(true, m);
+        final config = verify(vpn.setVpnConfig(captureAny, any)).captured.single as VpnConfig;
+        expect(config.presharedKey, "psk");
       });
     });
 
@@ -266,6 +349,8 @@ void main() {
 
         final plusEnabled = PlusEnabledValue();
         Core.register(plusEnabled);
+
+        Core.register<PskActor>(MockPskActor());
 
         final subject = PlusActor();
 
@@ -328,6 +413,8 @@ void main() {
         final plusEnabled = PlusEnabledValue();
         Core.register(plusEnabled);
 
+        Core.register<PskActor>(MockPskActor());
+
         final subject = PlusActor();
 
         // iOS holds the start during an extension update: no error sheet
@@ -370,6 +457,7 @@ void main() {
 
         // Plus is on but the tunnel is down: normally a restart, but iOS
         // already holds a start and brings the tunnel up itself.
+        Core.register<PskActor>(MockPskActor());
         final subject = PlusActor();
         await subject.reactToAppStatus(m);
         verifyNever(vpn.turnVpnOff(any));
@@ -401,6 +489,7 @@ void main() {
 
         // Back in the foreground with Plus on and the tunnel down: normally a
         // restart, but iOS already holds a start.
+        Core.register<PskActor>(MockPskActor());
         final subject = PlusActor();
         await subject.reactToAppPause(true, m);
         verifyNever(vpn.turnVpnOff(any));
@@ -452,6 +541,8 @@ void main() {
         Core.register(plusEnabled);
         await plusEnabled.change(m, true);
 
+        Core.register<PskActor>(MockPskActor());
+
         final subject = PlusActor();
         await subject.reactToAppPause(true, m);
 
@@ -498,6 +589,8 @@ void main() {
 
         final plusEnabled = PlusEnabledValue();
         Core.register(plusEnabled);
+
+        Core.register<PskActor>(MockPskActor());
 
         final subject = PlusActor();
 

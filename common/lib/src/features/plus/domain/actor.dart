@@ -7,6 +7,7 @@ class PlusActor with Logging, Actor {
   late final _vpn = Core.get<VpnActor>();
   late final _plusEnabled = Core.get<PlusEnabledValue>();
   late final _currentKeypair = Core.get<CurrentKeypairValue>();
+  late final _psk = Core.get<PskActor>();
   late final _currentLease = Core.get<CurrentLeaseValue>();
   late final _currentGateway = Core.get<CurrentGatewayValue>();
   late final _vpnStatus = Core.get<CurrentVpnStatusValue>();
@@ -50,9 +51,14 @@ class PlusActor with Logging, Actor {
       });
 
       _bypassedPackages.onChange.listen((change) async {
-        await _scheduler.addOrUpdate(Job("reconfigureVpnAfterBypassChange", change.m,
+        await _scheduler.addOrUpdate(
+          Job(
+            "reconfigureVpnAfterBypassChange",
+            change.m,
             before: DateTime.now().add(const Duration(seconds: 3)),
-            callback: reconfigureVpnAfterBypassChange));
+            callback: reconfigureVpnAfterBypassChange,
+          ),
+        );
       });
 
       await _gateway.fetch(m);
@@ -114,13 +120,20 @@ class PlusActor with Logging, Actor {
 
         if (active) {
           await _lease.fetch(m);
-          final l = await _currentLease.now();
+          var l = await _currentLease.now();
           final k = await _currentKeypair.now();
           final g = await _currentGateway.now();
 
           if (l == null || k == null || g == null) {
             throw Exception(
-                "Missing lease (${l?.publicKey}), keypair (${k?.publicKey}) or gateway (${g?.publicKey})");
+              "Missing lease (${l?.publicKey}), keypair (${k?.publicKey}) or gateway (${g?.publicKey})",
+            );
+          }
+
+          var psk = await _psk.stored(k.publicKey, g, m);
+          if (psk == null) {
+            psk = await _addPresharedKey(k, g, m);
+            l = await _currentLease.now() ?? l;
           }
 
           var b = await _bypassedPackages.now();
@@ -128,7 +141,7 @@ class PlusActor with Logging, Actor {
 
           log(m).pair("bypassed apps", b);
 
-          await _vpn.setVpnConfig(_assembleConfig(k, g, l, b), m);
+          await _vpn.setVpnConfig(_assembleConfig(k, g, l, b, psk), m);
           try {
             await _vpn.turnVpnOn(m);
 
@@ -167,8 +180,30 @@ class PlusActor with Logging, Actor {
     });
   }
 
+  /// Renews the current lease with a preshared key when the gateway offers
+  /// one and this device can make it, which upgrades leases made before
+  /// preshared keys or for a gateway whose ML-KEM key changed. A key is saved
+  /// only once the api took it, so after a failure the stored key, if any, is
+  /// still the one the gateway has; without one the lease is as it was.
+  Future<PresharedKey?> _addPresharedKey(Keypair keypair, Gateway gateway, Marker m) async {
+    if (await _psk.forLease(keypair.publicKey, gateway.publicKey, gateway, m) == null) {
+      return null;
+    }
+    try {
+      await _lease.newLease(gateway.publicKey, m);
+    } on Exception catch (e) {
+      log(m).w("could not add psk to lease: $e");
+    }
+    return await _psk.stored(keypair.publicKey, gateway, m);
+  }
+
   VpnConfig _assembleConfig(
-      Keypair keypair, Gateway gateway, Lease lease, Set<String> bypassedPackages) {
+    Keypair keypair,
+    Gateway gateway,
+    Lease lease,
+    Set<String> bypassedPackages,
+    PresharedKey? psk,
+  ) {
     return VpnConfig(
       devicePrivateKey: keypair.privateKey,
       deviceTag: _device.currentDeviceTag,
@@ -180,6 +215,7 @@ class PlusActor with Logging, Actor {
       leaseVip4: lease.vip4,
       leaseVip6: lease.vip6,
       bypassedPackages: bypassedPackages,
+      presharedKey: psk?.psk,
     );
   }
 

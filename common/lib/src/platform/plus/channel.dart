@@ -14,6 +14,16 @@ class PlatformPlusChannel extends PlusChannel {
     );
   }
 
+  // Preshared key
+
+  @override
+  Future<MlkemEncapsulation?> doMlkemEncapsulate(Uint8List publicKey) async {
+    final e = await _ops.doMlkemEncapsulate(publicKey);
+    if (e == null) return null;
+    return MlkemEncapsulation(
+        sharedSecret: e.sharedSecret, ciphertext: e.ciphertext);
+  }
+
   // Gateway
 
   @override
@@ -87,6 +97,7 @@ class PlatformPlusChannel extends PlusChannel {
           leaseVip4: config.leaseVip4,
           leaseVip6: config.leaseVip6,
           bypassedPackages: config.bypassedPackages.toList(),
+          presharedKey: config.presharedKey,
         ),
       );
 
@@ -119,6 +130,12 @@ class NoOpPlusChannel extends PlusChannel {
   @override
   Future<Keypair> doGenerateKeypair() =>
       Future.value(Keypair(publicKey: 'mock-pk', privateKey: 'mock-sk'));
+
+  // Preshared key
+
+  @override
+  Future<MlkemEncapsulation?> doMlkemEncapsulate(Uint8List publicKey) =>
+      Future.value();
 
   // Gateway
 

@@ -7,6 +7,8 @@ class LeaseActor with Logging, Actor, Cooldown {
   late final _gateway = Core.get<GatewayActor>();
   late final _currentLease = Core.get<CurrentLeaseValue>();
   late final _leases = Core.get<LeasesValue>();
+  late final _gateways = Core.get<GatewaysValue>();
+  late final _psk = Core.get<PskActor>();
 
   late final _stage = Core.get<StageStore>();
   late final _account = Core.get<AccountStore>();
@@ -55,13 +57,24 @@ class LeaseActor with Logging, Actor, Cooldown {
     });
   }
 
+  /// Leases [gatewayId] for the current keypair. Posting again for a gateway
+  /// that is already leased renews it, which is also how an older lease gets
+  /// a preshared key. The ciphertext goes along whenever there is one, or a
+  /// renewal would drop the gateway's preshared key.
   newLease(GatewayId gatewayId, Marker m) async {
     return await log(m).trace("newLease", (m) async {
       final keypairPk = await _publicKey.now();
       final deviceAlias = _device.deviceAlias;
+      // present, not now: an unloaded list must not stall leasing. PskActor
+      // then resends the stored key for this gateway.
+      final gateway = _gateways.present
+          ?.firstWhereOrNull((it) => it.publicKey == gatewayId);
+      final psk = await _psk.forLease(keypairPk, gatewayId, gateway, m);
 
       try {
-        await _api.postLease(m, deviceAlias, keypairPk, gatewayId);
+        await _api.postLease(m, deviceAlias, keypairPk, gatewayId,
+            pskCiphertext: psk?.ciphertext);
+        await _keepOrForget(psk, keypairPk, gatewayId, m);
         await fetch(m);
         if (_currentLease.present == null) {
           throw NoCurrentLeaseException();
@@ -79,7 +92,9 @@ class LeaseActor with Logging, Actor, Cooldown {
             ),
             m,
           );
-          await _api.postLease(m, deviceAlias, keypairPk, gatewayId);
+          await _api.postLease(m, deviceAlias, keypairPk, gatewayId,
+              pskCiphertext: psk?.ciphertext);
+          await _keepOrForget(psk, keypairPk, gatewayId, m);
           await fetch(m);
           if (_currentLease.present == null) {
             throw NoCurrentLeaseException();
@@ -91,6 +106,17 @@ class LeaseActor with Logging, Actor, Cooldown {
         }
       }
     });
+  }
+
+  // Called once the api accepted the lease: it now holds exactly the key that
+  // was sent, or none.
+  _keepOrForget(PresharedKey? psk, String keypairPk, GatewayId gatewayId,
+      Marker m) async {
+    if (psk != null) {
+      await _psk.save(psk, m);
+    } else {
+      await _psk.forget(keypairPk, gatewayId, m);
+    }
   }
 
   deleteLease(Lease lease, Marker m) async {

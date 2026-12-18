@@ -139,6 +139,9 @@ class WgService: NetxServiceIn {
 
             var peer = PeerConfiguration(publicKey: PublicKey(base64Key: config.gatewayPublicKey)!)
             peer.endpoint = Endpoint(from: "\(config.gatewayIpv4):51820")
+            if let psk = config.presharedKey {
+                peer.preSharedKey = PreSharedKey(base64Key: psk)
+            }
 //            peer.allowedIPs = [
 //                IPAddressRange(from: "0.0.0.0/0")!,
 //                IPAddressRange(from: "::/0")!,
