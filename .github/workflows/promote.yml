@@ -282,11 +282,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write # pushes the record tag
+      contents: read # the record tag is pushed with the App token below
     steps:
+      # Same reason as record_go_live: the build commit is older than main,
+      # and once main has changed a workflow file since, GitHub refuses the
+      # workflow token's tag push as a workflow change (26.12.1304).
+      - uses: actions/create-github-app-token@v3
+        id: app
+        with:
+          client-id: ${{ secrets.BLOKADA_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BLOKADA_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-workflows: write
+
       - uses: actions/checkout@v7
         with:
           fetch-depth: 1
+          token: ${{ steps.app.outputs.token }}
 
       - name: Push record tag
         env:
