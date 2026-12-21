@@ -111,7 +111,7 @@ jobs:
           persist-credentials: false
 
       # What the test drive checks: the PR's Verify section and diff, or the
-      # dispatch goal. No Verify section, or a PR not from a member, means no
+      # dispatch goal. No Verify section, or an author without write access, means no
       # test drive; the smoke runs as before. A failure here only costs the
       # test drive, never the smoke and its required status.
       - name: Collect the test drive input
@@ -127,11 +127,16 @@ jobs:
           set -euo pipefail
           if [ -n "$PR" ]; then
             gh api "repos/$REPO/pulls/$PR" > "$RUNNER_TEMP/pr.json"
+            # The author's permission, not the PR's author_association: this
+            # token sees a member with private org membership as CONTRIBUTOR.
+            author=$(jq -r .user.login "$RUNNER_TEMP/pr.json")
+            permission=$(gh api "repos/$REPO/collaborators/$author/permission" --jq .permission) || permission=none
             # GitHub refuses a diff over its size limit; the drive then plans from Verify alone.
             gh pr diff "$PR" -R "$REPO" > "$RUNNER_TEMP/pr.diff" ||
               echo "[the diff is too large to fetch; plan from the Verify section]" > "$RUNNER_TEMP/pr.diff"
             ./scripts/test-drive-input.py --out test-drive-input --sha "$SHA" \
-              --pr-json "$RUNNER_TEMP/pr.json" --diff "$RUNNER_TEMP/pr.diff" >> "$GITHUB_OUTPUT"
+              --pr-json "$RUNNER_TEMP/pr.json" --author-permission "$permission" \
+              --diff "$RUNNER_TEMP/pr.diff" >> "$GITHUB_OUTPUT"
           elif [ -n "$GOAL" ]; then
             ./scripts/test-drive-input.py --out test-drive-input --sha "$SHA" --goal "$GOAL" >> "$GITHUB_OUTPUT"
           else
@@ -376,7 +381,7 @@ jobs:
           github_token: ${{ github.token }}
           # The actor is whoever pushed the commit CI ran on, which can be an
           # agent's bot. Who may get a test drive is decided before this:
-          # same-repo PRs by owners, members and collaborators.
+          # same-repo PRs whose author can write to the repository.
           allowed_bots: '*'
           # As in device-review.yml: file tools stay inside the checkout, and
           # dontAsk denies whatever the allow rules do not cover.

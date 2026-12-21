@@ -151,7 +151,7 @@ Selectors and commands that differ per platform live in `wdio/src/support/platfo
 ## Test drive on PRs
 
 A PR gets a test drive on the CI iPhone when its description has a
-`### Verify` section and its author is an owner, member or collaborator. After a
+`### Verify` section and its author can write to the repository. After a
 green smoke, `appium-smoke.yml` has Claude Code drive the build the smoke
 installed through `wdio/scripts/review-session.mjs`, check what the Verify
 section asks, and report each step as pass, fail or could not check. The report

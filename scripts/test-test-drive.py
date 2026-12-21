@@ -34,9 +34,9 @@ def read(path):
         return handle.read()
 
 
-def pr(body, association="MEMBER", head=REPO):
-    return {"number": 77, "body": body, "author_association": association,
-            "head": {"repo": head}, "base": {"repo": REPO}}
+def pr(body, head=REPO):
+    return {"number": 77, "body": body, "author_association": "CONTRIBUTOR",
+            "user": {"login": "someone"}, "head": {"repo": head}, "base": {"repo": REPO}}
 
 
 class VerifySectionTest(unittest.TestCase):
@@ -58,20 +58,25 @@ class VerifySectionTest(unittest.TestCase):
         self.assertEqual(drive_input.verify_section("## Verify\nopen it"), "")
         self.assertEqual(drive_input.verify_section("#### Verify\nopen it"), "")
 
+    def test_attribution_line_is_dropped(self):
+        body = "### Verify\n- open it\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+        self.assertEqual(drive_input.verify_section(body), "- open it")
+
     def test_no_body(self):
         self.assertEqual(drive_input.verify_section(None), "")
 
 
 class RefusalTest(unittest.TestCase):
-    def test_member_pr_from_this_repo_is_accepted(self):
-        self.assertIsNone(drive_input.refusal(pr("x")))
+    def test_writer_pr_from_this_repo_is_accepted_whatever_its_association(self):
+        for permission in ("admin", "maintain", "write"):
+            self.assertIsNone(drive_input.refusal(pr("x"), permission))
 
     def test_fork_is_refused(self):
-        self.assertIn("fork", drive_input.refusal(pr("x", head={"full_name": "someone/blokada"})))
+        self.assertIn("fork", drive_input.refusal(pr("x", head={"full_name": "someone/blokada"}), "write"))
 
-    def test_dependabot_and_outsiders_are_refused(self):
-        self.assertIsNotNone(drive_input.refusal(pr("x", association="NONE")))
-        self.assertIsNotNone(drive_input.refusal(pr("x", association="CONTRIBUTOR")))
+    def test_readers_and_unknown_are_refused(self):
+        for permission in ("read", "triage", "none", ""):
+            self.assertIsNotNone(drive_input.refusal(pr("x"), permission))
 
 
 class InputMainTest(unittest.TestCase):
@@ -89,7 +94,8 @@ class InputMainTest(unittest.TestCase):
 
     def test_pr_with_verify_writes_input(self):
         diff = self.write("diff --git a/x b/x\n")
-        out, stdout = self.run_input("--sha", SHA, "--pr-json", self.write(pr("### Verify\nopen it")), "--diff", diff)
+        out, stdout = self.run_input("--sha", SHA, "--pr-json", self.write(pr("### Verify\nopen it")),
+                                     "--author-permission", "write", "--diff", diff)
         self.assertIn("drive=true", stdout)
         self.assertIn("pr=77", stdout)
         text = read(os.path.join(out, "verify.md"))
@@ -98,9 +104,11 @@ class InputMainTest(unittest.TestCase):
         self.assertEqual(json.loads(read(os.path.join(out, "meta.json"))), {"pr": 77, "sha": SHA, "mode": "pr"})
 
     def test_pr_without_verify_or_untrusted_gets_none(self):
-        _, stdout = self.run_input("--sha", SHA, "--pr-json", self.write(pr("### What\nx")))
+        _, stdout = self.run_input("--sha", SHA, "--pr-json", self.write(pr("### What\nx")),
+                                   "--author-permission", "write")
         self.assertIn("drive=false", stdout)
-        out, stdout = self.run_input("--sha", SHA, "--pr-json", self.write(pr("### Verify\nx", association="NONE")))
+        out, stdout = self.run_input("--sha", SHA, "--pr-json", self.write(pr("### Verify\nx")),
+                                     "--author-permission", "read")
         self.assertIn("drive=false", stdout)
         self.assertFalse(os.path.exists(os.path.join(out, "verify.md")))
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Collect what a PR test drive checks (.github/workflows/appium-smoke.yml).
 
-    test-drive-input.py --out DIR --sha SHA (--pr-json PR.json --diff PR.diff | --goal TEXT)
+    test-drive-input.py --out DIR --sha SHA \
+        (--pr-json PR.json --author-permission PERM --diff PR.diff | --goal TEXT)
 
 A PR opts in to a test drive on the CI iPhone by writing a `### Verify` section
 in its description. This decides whether the PR gets one and writes the agent's
@@ -13,10 +14,13 @@ input to DIR:
 
 It prints `drive=true|false` and `pr=N` lines for $GITHUB_OUTPUT.
 
-Only PRs from this repository whose author is an owner, member or
-collaborator get a test drive: the agent drives a phone signed in to test
-accounts, and Dependabot descriptions quote upstream release notes, which
-could carry a Verify heading of their own.
+Only PRs from this repository whose author can write to it get a test drive
+(PERM is the author's permission from the collaborators API). The agent drives
+a phone signed in to test accounts, anyone can open a PR from an existing
+branch of a public repository and write its description, and Dependabot
+descriptions quote upstream release notes, which could carry a Verify heading
+of their own. The PR's author_association is not used: the workflow token
+reports a member with private org membership as CONTRIBUTOR.
 """
 
 from __future__ import annotations
@@ -28,7 +32,9 @@ import re
 import sys
 from typing import Any
 
-TRUSTED = {"OWNER", "MEMBER", "COLLABORATOR"}
+WRITERS = {"admin", "maintain", "write"}
+# The attribution line agents append to PR descriptions is not a Verify step.
+ATTRIBUTION = re.compile(r"^\s*🤖 Generated with ")
 VERIFY_CAP = 6000
 DIFF_CAP = 80000
 HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
@@ -51,19 +57,19 @@ def verify_section(body: str | None) -> str:
                 break
             inside = len(match.group(1)) == 3 and match.group(2).strip().lower() == "verify"
             continue
-        if inside:
+        if inside and not ATTRIBUTION.match(line):
             out.append(line)
     return "\n".join(out).strip()
 
 
-def refusal(pr: dict[str, Any]) -> str | None:
+def refusal(pr: dict[str, Any], permission: str) -> str | None:
     """Why a PR does not get a test drive even with a Verify section, if it does not."""
     head = ((pr.get("head") or {}).get("repo") or {}).get("full_name")
     base = ((pr.get("base") or {}).get("repo") or {}).get("full_name")
     if not head or head != base:
         return "the PR comes from a fork"
-    if pr.get("author_association") not in TRUSTED:
-        return f"the PR author is {pr.get('author_association') or 'unknown'}, not a member or collaborator"
+    if permission not in WRITERS:
+        return f"the PR author's permission is {permission or 'unknown'}, not write"
     return None
 
 
@@ -106,6 +112,7 @@ def main() -> int:
     parser.add_argument("--out", required=True)
     parser.add_argument("--sha", required=True)
     parser.add_argument("--pr-json")
+    parser.add_argument("--author-permission", default="")
     parser.add_argument("--diff")
     parser.add_argument("--goal")
     opts = parser.parse_args()
@@ -123,7 +130,7 @@ def main() -> int:
         with open(opts.pr_json) as handle:
             pr = json.load(handle)
         pr_number = int(pr["number"])
-        why = refusal(pr)
+        why = refusal(pr, opts.author_permission)
         verify = verify_section(pr.get("body"))
         mode = "pr"
         if why:
