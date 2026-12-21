@@ -352,6 +352,11 @@ final class StuckTunnelPause {
             // Not paused by now: iOS ends the background time anyway, and a
             // later unrelated pause must not get this reminder.
             guard let self = self, self.pauses == thisPause else { return }
+            // A cold start may pause before the app ever read active; paused
+            // by now still earns the reminder.
+            if self.reminderRequested && self.lastState == .Paused {
+                self.scheduleReminder()
+            }
             self.reminderRequested = false
             self.finish()
         }
@@ -373,32 +378,36 @@ final class StuckTunnelPause {
             removeReminder()
         case .Paused, .Deactivated:
             guard reminderRequested, sawActive else { return }
-            reminderRequested = false
-            reminderScheduled = true
-            let at = Date().addingTimeInterval(StuckTunnelPause.reminderDelay)
-            common.scheduleNotification(id: NOTIF_STUCK_TUNNEL_REMINDER, when: at)
-                .sink(onFailure: { err in
-                    BlockaLogger.e("StuckTunnel", "Could not schedule the paused reminder: \(err)")
-                }, onSuccess: { [weak self] in
-                    DispatchQueue.main.async {
-                        guard let self = self else { return }
-                        // Resumed while it was being scheduled: the resume
-                        // found nothing to remove yet.
-                        if self.lastState == .Activated && !self.reminderRequested {
-                            self.removeReminder()
-                            return
-                        }
-                        BlockaLogger.w("StuckTunnel", "Paused, reminder scheduled")
-                    }
-                })
-                .store(in: &cancellables)
-            let thisPause = pauses
-            DispatchQueue.main.asyncAfter(deadline: .now() + StuckTunnelPause.stopGrace) { [weak self] in
-                guard let self = self, self.pauses == thisPause else { return }
-                self.finish()
-            }
+            scheduleReminder()
         case .New:
             break
+        }
+    }
+
+    private func scheduleReminder() {
+        reminderRequested = false
+        reminderScheduled = true
+        let at = Date().addingTimeInterval(StuckTunnelPause.reminderDelay)
+        common.scheduleNotification(id: NOTIF_STUCK_TUNNEL_REMINDER, when: at)
+            .sink(onFailure: { err in
+                BlockaLogger.e("StuckTunnel", "Could not schedule the paused reminder: \(err)")
+            }, onSuccess: { [weak self] in
+                DispatchQueue.main.async {
+                    guard let self = self else { return }
+                    // Resumed while it was being scheduled: the resume
+                    // found nothing to remove yet.
+                    if self.lastState == .Activated && !self.reminderRequested {
+                        self.removeReminder()
+                        return
+                    }
+                    BlockaLogger.w("StuckTunnel", "Paused, reminder scheduled")
+                }
+            })
+            .store(in: &cancellables)
+        let thisPause = pauses
+        DispatchQueue.main.asyncAfter(deadline: .now() + StuckTunnelPause.stopGrace) { [weak self] in
+            guard let self = self, self.pauses == thisPause else { return }
+            self.finish()
         }
     }
 

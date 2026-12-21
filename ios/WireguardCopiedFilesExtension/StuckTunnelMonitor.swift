@@ -80,6 +80,8 @@ final class StuckTunnelMonitor {
     // Bumped on every healthy sample and on stop, so a notification settings
     // check that answers late cannot post a prompt that no longer applies.
     private var sampleEpoch = 0
+    // Identifies the latest prompt, so a failed post only undoes its own state.
+    private var promptGeneration = 0
 
     // `readCounters` returns the WireGuard UAPI config text, or nil when the
     // tunnel is shut down.
@@ -188,6 +190,8 @@ final class StuckTunnelMonitor {
         NELogger.w("StuckTunnel: tunnel passes no traffic, offering to pause")
         promptedOn.insert(network)
         promptShown = true
+        promptGeneration += 1
+        let generation = promptGeneration
 
         let content = UNMutableNotificationContent()
         content.title = StuckTunnelMonitor.tr("notification stuck tunnel header", "No internet through Blokada Plus")
@@ -201,6 +205,12 @@ final class StuckTunnelMonitor {
         UNUserNotificationCenter.current().add(request) { error in
             if let error = error {
                 NELogger.e("StuckTunnel: could not post the prompt: \(error)")
+                // Not shown, so a later stuck sample may try again.
+                self.queue.async {
+                    guard self.promptGeneration == generation else { return }
+                    self.promptedOn.remove(network)
+                    self.promptShown = false
+                }
             }
         }
     }
