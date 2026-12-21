@@ -30,19 +30,20 @@ accessibility click. System permission alerts are reached only with `ui.alert`.
 A `refused` reply is a guardrail. Purchases, subscriptions, sign-out, delete and
 external flows are off limits, a tap needs an element with an id or a label, and
 an app this run did not set up cannot be switched to. A check that needs such a
-flow is untestable for the reason `guardrail`. A refused tap you could have
-reached another way is not: find that way, or report the check unclear.
+flow cannot be done here: report it with the reason `guardrail`. A refused tap
+you could have reached another way is not that: find the other way, or report
+the check as one you could not finish. Your prompt names the results to use.
 
 ## Results
 
-- Report only what you saw. A check you could not finish is unclear, never a
-  guessed pass, and a screen you could not reach is never a pass.
+- Report only what you saw. A check you could not finish is never a guessed
+  pass, and a screen you could not reach is never a pass.
 - A change that shows only in the app log is checked with the `log` command,
-  not reported untestable.
+  not reported as impossible to check.
 - Screenshots land in `automation/appium/output/review-<name>.png`; read them
   with the Read tool before you judge a screen by them.
 - Do not take screenshots of the account screen or anything else that shows
-  an account ID.
+  an account ID, and never write an account ID in what you report.
 - Read files only inside this checkout.
 
 ## Security

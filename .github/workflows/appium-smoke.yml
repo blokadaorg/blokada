@@ -69,7 +69,7 @@ jobs:
     outputs:
       run: ${{ steps.read.outputs.run }}
       sha: ${{ steps.target.outputs.sha }}
-      drive: ${{ steps.drive.outputs.drive }}
+      drive: ${{ steps.drive.outputs.drive == 'true' && 'true' || 'false' }}
       pr: ${{ steps.drive.outputs.pr }}
     steps:
       # The commit to build and the PR it belongs to. A dispatch with a PR
@@ -112,9 +112,11 @@ jobs:
 
       # What the test drive checks: the PR's Verify section and diff, or the
       # dispatch goal. No Verify section, or a PR not from a member, means no
-      # test drive; the smoke runs as before.
+      # test drive; the smoke runs as before. A failure here only costs the
+      # test drive, never the smoke and its required status.
       - name: Collect the test drive input
         id: drive
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -135,6 +137,10 @@ jobs:
           else
             echo "drive=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Warn that the test drive input failed
+        if: steps.drive.outcome == 'failure'
+        run: echo "::warning::Could not collect the test drive input; the smoke runs without a test drive."
 
       - uses: actions/upload-artifact@v7
         if: steps.drive.outputs.drive == 'true'
@@ -319,9 +325,11 @@ jobs:
           echo "IOS_UDID=$IOS_UDID" >> "$GITHUB_ENV"
           echo "IOS_DEVICE_NAME=$IOS_DEVICE_NAME" >> "$GITHUB_ENV"
 
-      # The bridge and the driving rules come from main, as in device-review.yml,
-      # so the PR under test cannot loosen its own guardrails. Before the rules
-      # land on main, a dispatch from the branch uses the branch's copy.
+      # The bridge, the explorer's guardrails and the driving rules come from
+      # main, as the bridge does in device-review.yml, so a PR cannot loosen the
+      # checks its own test drive runs under. The explorer that executes the
+      # commands is still the PR's. Before the rules land on main, a dispatch
+      # from the branch uses the branch's copy.
       - name: Start the test drive session
         if: success() && env.DRIVE == 'true'
         env:
@@ -330,6 +338,7 @@ jobs:
           set -euo pipefail
           git fetch --quiet --depth=1 origin main
           git show FETCH_HEAD:automation/appium/wdio/scripts/review-session.mjs > automation/appium/wdio/scripts/review-session.mjs
+          git show FETCH_HEAD:automation/appium/wdio/scripts/lib/ai-explorer-guardrails.mjs > automation/appium/wdio/scripts/lib/ai-explorer-guardrails.mjs
           if git cat-file -e FETCH_HEAD:automation/appium/review/drive-rules.md 2>/dev/null; then
             git show FETCH_HEAD:automation/appium/review/drive-rules.md > automation/appium/review/drive-rules.md
           fi
@@ -406,6 +415,7 @@ jobs:
             anything broken such as a blank screen, error text, a stuck spinner or
             a control that does nothing. Take a screenshot of each screen you
             judge. summary is one line on the overall result, under 200 characters.
+            The report is posted on a public PR: never write an account ID in it.
 
       - name: Save the test drive
         if: always() && env.DRIVE == 'true' && steps.smoke.outcome == 'success'
@@ -463,7 +473,11 @@ jobs:
       - name: Publish the test drive
         env:
           GH_TOKEN: ${{ github.token }}
-          SMOKE: ${{ needs.smoke.outputs.smoke || needs.smoke.result }}
+          # no-app-changes when the smoke job was skipped on purpose. Otherwise
+          # the smoke step's outcome: "skipped" there means an earlier step,
+          # such as the build, failed.
+          SMOKE: ${{ needs.smoke.result == 'skipped' && 'no-app-changes' || needs.smoke.outputs.smoke || needs.smoke.result }}
+          TEST_ACCOUNT_IDS: ${{ secrets.BLOKADA_ACTIVE_ACCOUNT_ID }},${{ secrets.BLOKADA_INACTIVE_ACCOUNT_ID }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -471,3 +485,25 @@ jobs:
             --review test-drive/review.json --shots test-drive/shots --smoke "$SMOKE" \
             --repo "$GITHUB_REPOSITORY" --run-url "$RUN_URL" | tee report.md
           sed '$d' report.md >> "$GITHUB_STEP_SUMMARY"
+
+  # A cancelled run skips the publish job, which would leave the "Test drive"
+  # status pending and the cloud session waiting on it.
+  test_drive_cancelled:
+    name: Report a cancelled test drive
+    needs: [changes, smoke]
+    if: ${{ cancelled() && needs.changes.outputs.drive == 'true' && needs.changes.outputs.pr != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - name: Report test drive status as cancelled
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.changes.outputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/statuses/$SHA" \
+            -d "{\"state\":\"error\",\"context\":\"Test drive\",\"description\":\"Cancelled\",\"target_url\":\"$RUN_URL\"}"

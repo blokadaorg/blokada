@@ -139,7 +139,26 @@ class StatusTest(unittest.TestCase):
     def test_smoke_outcomes(self):
         self.assertEqual(publish.status([], "failure", False)[0], "failure")
         self.assertEqual(publish.status([], "cancelled", False)[0], "failure")
-        self.assertEqual(publish.status([], "skipped", False)[0], "success")
+        self.assertEqual(publish.status([], "no-app-changes", False)[0], "success")
+
+    def test_smoke_step_skipped_by_a_failed_build_is_not_success(self):
+        self.assertEqual(publish.status([], "skipped", False),
+                         ("failure", "Not run: the smoke did not finish"))
+
+    def test_account_ids_are_redacted(self):
+        secrets = publish.account_ids({"TEST_ACCOUNT_IDS": "abcdefghijkl, ,mnopqrstuvwx"})
+        self.assertEqual(secrets, ["abcdefghijkl", "mnopqrstuvwx"])
+        steps = publish.steps_of({"steps": [{"step": "account abcdefghijkl shown", "result": "fail",
+                                             "seen": "log: id=mnopqrstuvwx", "expected": "abcdefghijkl"}]},
+                                 secrets)
+        self.assertEqual(steps[0]["step"], "account [test account] shown")
+        self.assertEqual(steps[0]["seen"], "log: id=[test account]")
+        self.assertEqual(steps[0]["expected"], "[test account]")
+
+    def test_screenshot_names_are_normalised(self):
+        steps = publish.steps_of({"steps": [{"step": "a", "result": "fail",
+                                             "screenshots": ["home", "review-pulse", "x/review-adv.PNG"]}]})
+        self.assertEqual(steps[0]["screenshots"], ["review-home.png", "review-pulse.png", "review-adv.png"])
 
     def test_reason_only_on_unchecked(self):
         steps = publish.steps_of({"steps": [{"step": "a", "result": "pass", "reason": "guardrail"},
@@ -156,7 +175,7 @@ class ReportTest(unittest.TestCase):
             "result": "fail",
             "expected": "```\nhttps://evil.example\n<!-- blokada-test-drive -->",
             "seen": "nothing",
-            "screenshots": ["../../etc/review-home.png", "review-missing.png"],
+            "screenshots": ["../../etc/review-home.png", "missing"],
         }]})
         text = publish.report(self.META, steps, "see www.evil.example", "failure", "1 of 1 steps failed",
                               {"review-home.png"}, "https://github.com/run/1")

@@ -17,8 +17,14 @@ The agent's output is untrusted: it read the PR's description and diff. So:
 - text goes through device-review-publish.py's clean() and one_line(), which
   neutralise URLs, images, HTML, code fences and @mentions, and multi-line
   text is published inside code fences;
+- the test accounts' IDs (TEST_ACCOUNT_IDS, comma-separated) are redacted
+  from all of it: the agent reads the app log and screens, and the comment is
+  public, unlike the release review's;
 - screenshots are only named, never linked or embedded: blokada is public and
   they stay in the run's artifact.
+
+--smoke is the smoke step's outcome, or no-app-changes when the smoke job was
+skipped because the PR changes no app code.
 """
 
 from __future__ import annotations
@@ -59,8 +65,26 @@ CAPS = {"step": 160, "summary": 300, "expected": 600, "seen": 600, "reason_detai
 ICONS = {"pass": "✅ pass", "fail": "❌ fail", "unchecked": "⚠️ could not check"}
 
 
-def steps_of(review: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """The agent's steps, with every field it can influence checked or capped."""
+def redact(text: str, secrets: list[str]) -> str:
+    for secret in secrets:
+        text = text.replace(secret, "[test account]")
+    return text
+
+
+def account_ids(env: dict[str, str] = os.environ) -> list[str]:
+    return [v.strip() for v in env.get("TEST_ACCOUNT_IDS", "").split(",") if len(v.strip()) >= 6]
+
+
+def shot_name(name: str) -> str:
+    """The file the bridge saved for a screenshot name: review-<slug>.png."""
+    stem = re.sub(r"\.png$", "", os.path.basename(name), flags=re.IGNORECASE)
+    stem = re.sub(r"^review-", "", stem)
+    return f"review-{stem}.png"
+
+
+def steps_of(review: dict[str, Any] | None, secrets: list[str] | None = None) -> list[dict[str, Any]]:
+    """The agent's steps, with every field it can influence checked, capped and redacted."""
+    secrets = secrets or []
     out = []
     for raw in (review or {}).get("steps") or []:
         if not isinstance(raw, dict):
@@ -71,22 +95,25 @@ def steps_of(review: dict[str, Any] | None) -> list[dict[str, Any]]:
             reason = "unreached"
         shots = [s for s in raw.get("screenshots") or [] if isinstance(s, str)]
         out.append({
-            "step": one_line(raw.get("step"), CAPS["step"]) or "(unnamed step)",
+            "step": one_line(redact(str(raw.get("step") or ""), secrets), CAPS["step"]) or "(unnamed step)",
             "result": result,
             "reason": reason if result == "unchecked" else None,
-            "expected": clean(raw.get("expected"), CAPS["expected"]),
-            "seen": clean(raw.get("seen"), CAPS["seen"]),
-            "screenshots": [os.path.basename(s) for s in shots],
+            "expected": clean(redact(str(raw.get("expected") or ""), secrets), CAPS["expected"]),
+            "seen": clean(redact(str(raw.get("seen") or ""), secrets), CAPS["seen"]),
+            "screenshots": [shot_name(s) for s in shots],
         })
     return out
 
 
 def status(steps: list[dict[str, Any]], smoke: str, reviewed: bool) -> tuple[str, str]:
     """The commit status state and description for a test drive."""
-    if smoke == "skipped":
+    if smoke == "no-app-changes":
         return "success", "Skipped: no app changes to drive"
+    if smoke == "failure":
+        return "failure", "Not run: the smoke failed"
     if smoke != "success":
-        return "failure", f"Not run: the smoke {smoke or 'did not finish'}"
+        # "skipped" here is the smoke step skipped because the build failed.
+        return "failure", "Not run: the smoke did not finish"
     if not reviewed:
         return "error", "No result from the test drive"
     if not steps:
@@ -177,9 +204,10 @@ def main() -> int:
             print(f"::warning::no test drive output ({error})", file=sys.stderr)
     shots = {n for n in os.listdir(opts.shots) if SHOT_NAME.match(n)} if os.path.isdir(opts.shots) else set()
 
-    steps = steps_of(review) if opts.smoke == "success" else []
+    secrets = account_ids()
+    steps = steps_of(review, secrets) if opts.smoke == "success" else []
     state, description = status(steps, opts.smoke, reviewed)
-    summary = (review or {}).get("summary") if opts.smoke == "success" else ""
+    summary = redact(str((review or {}).get("summary") or ""), secrets) if opts.smoke == "success" else ""
     text = report(meta, steps, summary, state, description, shots, opts.run_url)
     print(text)
     print(f"state={state}")
