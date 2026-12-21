@@ -77,6 +77,9 @@ final class StuckTunnelMonitor {
     private var network = ""
     private var promptShown = false
     private var blockedLogged = false
+    // Bumped on every healthy sample and on stop, so a notification settings
+    // check that answers late cannot post a prompt that no longer applies.
+    private var sampleEpoch = 0
 
     // `readCounters` returns the WireGuard UAPI config text, or nil when the
     // tunnel is shut down.
@@ -113,6 +116,7 @@ final class StuckTunnelMonitor {
     }
 
     private func stopLocked() {
+        sampleEpoch += 1
         timer?.cancel()
         timer = nil
         pathMonitor?.cancel()
@@ -155,15 +159,17 @@ final class StuckTunnelMonitor {
 
     private func onSample(stuck: Bool) {
         if !stuck {
+            sampleEpoch += 1
             hidePrompt()
             return
         }
         if promptShown || promptedOn.contains(network) { return }
         let network = self.network
+        let epoch = sampleEpoch
 
         UNUserNotificationCenter.current().getNotificationSettings { settings in
             self.queue.async {
-                guard self.timer != nil, !self.promptShown else { return }
+                guard self.timer != nil, !self.promptShown, epoch == self.sampleEpoch else { return }
                 switch settings.authorizationStatus {
                 case .authorized, .provisional, .ephemeral:
                     self.showPrompt(network)

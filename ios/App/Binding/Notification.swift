@@ -366,12 +366,11 @@ final class StuckTunnelPause {
                 sawActive = true
                 return
             }
-            guard reminderScheduled else { return }
+            // Removed on every resume: iOS keeps a reminder scheduled before
+            // the app was relaunched, when this flag is false.
+            if reminderScheduled { BlockaLogger.w("StuckTunnel", "Resumed, reminder cancelled") }
             reminderScheduled = false
-            BlockaLogger.w("StuckTunnel", "Resumed, reminder cancelled")
-            let center = UNUserNotificationCenter.current()
-            center.removePendingNotificationRequests(withIdentifiers: [NOTIF_STUCK_TUNNEL_REMINDER])
-            center.removeDeliveredNotifications(withIdentifiers: [NOTIF_STUCK_TUNNEL_REMINDER])
+            removeReminder()
         case .Paused, .Deactivated:
             guard reminderRequested, sawActive else { return }
             reminderRequested = false
@@ -380,8 +379,17 @@ final class StuckTunnelPause {
             common.scheduleNotification(id: NOTIF_STUCK_TUNNEL_REMINDER, when: at)
                 .sink(onFailure: { err in
                     BlockaLogger.e("StuckTunnel", "Could not schedule the paused reminder: \(err)")
-                }, onSuccess: {
-                    BlockaLogger.w("StuckTunnel", "Paused, reminder scheduled")
+                }, onSuccess: { [weak self] in
+                    DispatchQueue.main.async {
+                        guard let self = self else { return }
+                        // Resumed while it was being scheduled: the resume
+                        // found nothing to remove yet.
+                        if self.lastState == .Activated && !self.reminderRequested {
+                            self.removeReminder()
+                            return
+                        }
+                        BlockaLogger.w("StuckTunnel", "Paused, reminder scheduled")
+                    }
                 })
                 .store(in: &cancellables)
             let thisPause = pauses
@@ -392,6 +400,12 @@ final class StuckTunnelPause {
         case .New:
             break
         }
+    }
+
+    private func removeReminder() {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [NOTIF_STUCK_TUNNEL_REMINDER])
+        center.removeDeliveredNotifications(withIdentifiers: [NOTIF_STUCK_TUNNEL_REMINDER])
     }
 
     private func finish() {
