@@ -355,7 +355,9 @@ final class StuckTunnelPause {
             // A cold start may pause before the app ever read active; paused
             // by now still earns the reminder.
             if self.reminderRequested && self.lastState == .Paused {
+                // Finishes after the stop grace, like the regular path.
                 self.scheduleReminder()
+                return
             }
             self.reminderRequested = false
             self.finish()
