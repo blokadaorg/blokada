@@ -148,7 +148,36 @@ pass the same property to reproduce the CI build.
 
 Selectors and commands that differ per platform live in `wdio/src/support/platform.ts`.
 
+## Test drive on PRs
+
+A PR gets a test drive on the CI iPhone when its description has a
+`### Verify` section and its author is an owner, member or collaborator. After a
+green smoke, `appium-smoke.yml` has Claude Code drive the build the smoke
+installed through `wdio/scripts/review-session.mjs`, check what the Verify
+section asks, and report each step as pass, fail or could not check. The report
+lands as a PR comment and the `Test drive` commit status; screenshots stay in
+the run's `test-drive-*` artifact, since the repository is public. Every push
+runs CI, the smoke and the test drive again.
+
+Write Verify steps a person could follow on a phone, without private details:
+the repository and its logs are public. Only Blokada 6 is installed, signed in
+to an active test account, so a Family check comes back "could not check".
+
+Run one by hand, or explore without a PR:
+
+```bash
+gh workflow run appium-smoke.yml -f pr=1234
+gh workflow run appium-smoke.yml -f goal="look around the main screens"
+```
+
+The driving rules both this and the release device review follow are in
+`review/drive-rules.md`. To test drive on a phone at your desk, use the
+`test-drive` skill (`.agents/skills/test-drive`).
+
 ## AI Explorer
+
+The local-model explorer. Its CI workflow was replaced by the test drive above;
+it still runs locally, with a model on the LAN:
 
 ```bash
 make appium-test

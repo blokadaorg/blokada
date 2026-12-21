@@ -279,6 +279,11 @@ that is modified.
 ## iOS Appium Smoke Test
 
 - The WebdriverIO + Appium harness lives under `automation/appium/wdio/`.
+- A PR whose description has a `### Verify` section gets a test drive on the CI
+  iPhone after the smoke, reported as a PR comment and the `Test drive` status.
+  An agent that cannot run the app writes public-safe steps there and reads the
+  result to verify its own PR. See "Test drive on PRs" in
+  `automation/appium/README.md`; the `test-drive` skill does the same locally.
 - Device/WebDriverAgent setup steps are documented in `automation/appium/README.md`
   (UI testing toggle, installing Appium + xcuitest driver, opening WDA in Xcode,
   setting the development team, and running the initial install).

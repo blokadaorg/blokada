@@ -1,10 +1,36 @@
 name: Appium smoke (iOS, physical device)
 
+# The iOS smoke suite on the CI iPhone, then a test drive for PRs that ask for
+# one. A PR opts in with a `### Verify` section in its description: after a
+# green smoke, Claude Code drives the build the smoke installed through the
+# guardrailed review bridge (review-session.mjs, as device-review.yml does),
+# checks what the Verify section asks and reports each step. The publish job
+# posts the report as a PR comment and the "Test drive" commit status, which a
+# cloud session that pushed the PR waits for. Both run in the smoke job so no
+# other PR's smoke can reinstall the phone in between.
+#
+# The agent gets no write token and no network tool, reads files only inside
+# the checkout, and runs after the login keychain is locked again. Screenshots
+# stay in the run's artifact: blokada is public.
+#
+# Dispatch with `pr` to test drive a PR by hand (this also runs the workflow
+# file from the dispatched branch, which workflow_run never does), or with
+# `goal` to explore the dispatched ref toward a goal such as "look around the
+# main screens".
 on:
   workflow_run:
     workflows: ["CI"]
     types: [completed]
   workflow_dispatch:
+    inputs:
+      pr:
+        description: "PR number to smoke and test drive (its Verify section). Empty: the dispatched ref"
+        type: string
+        default: ""
+      goal:
+        description: "Test drive goal when no PR is given, such as: look around the main screens"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -37,10 +63,87 @@ jobs:
        github.event.workflow_run.head_repository.full_name == github.repository)
     permissions:
       actions: read
+      contents: read
+      pull-requests: read
       statuses: write
     outputs:
       run: ${{ steps.read.outputs.run }}
+      sha: ${{ steps.target.outputs.sha }}
+      drive: ${{ steps.drive.outputs.drive }}
+      pr: ${{ steps.drive.outputs.pr }}
     steps:
+      # The commit to build and the PR it belongs to. A dispatch with a PR
+      # number builds that PR's head, only from this repository.
+      - name: Resolve the commit
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+          INPUT_PR: ${{ inputs.pr }}
+          DISPATCH_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = workflow_run ]; then
+            sha=$RUN_SHA pr=$RUN_PR
+          elif [ -n "$INPUT_PR" ]; then
+            if ! [[ "$INPUT_PR" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::pr must be a PR number, got '$INPUT_PR'"
+              exit 1
+            fi
+            pr=$INPUT_PR
+            sha=$(gh api "repos/$REPO/pulls/$pr" --jq 'select(.head.repo.full_name == .base.repo.full_name) | .head.sha')
+            if [ -z "$sha" ]; then
+              echo "::error::PR #$pr comes from a fork; only PRs from this repository reach the phone"
+              exit 1
+            fi
+          else
+            sha=$DISPATCH_SHA pr=
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
+
+      # main's scripts on workflow_run; the dispatched branch's on a dispatch.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # What the test drive checks: the PR's Verify section and diff, or the
+      # dispatch goal. No Verify section, or a PR not from a member, means no
+      # test drive; the smoke runs as before.
+      - name: Collect the test drive input
+        id: drive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ steps.target.outputs.sha }}
+          PR: ${{ steps.target.outputs.pr }}
+          GOAL: ${{ inputs.goal }}
+        run: |
+          set -euo pipefail
+          if [ -n "$PR" ]; then
+            gh api "repos/$REPO/pulls/$PR" > "$RUNNER_TEMP/pr.json"
+            # GitHub refuses a diff over its size limit; the drive then plans from Verify alone.
+            gh pr diff "$PR" -R "$REPO" > "$RUNNER_TEMP/pr.diff" ||
+              echo "[the diff is too large to fetch; plan from the Verify section]" > "$RUNNER_TEMP/pr.diff"
+            ./scripts/test-drive-input.py --out test-drive-input --sha "$SHA" \
+              --pr-json "$RUNNER_TEMP/pr.json" --diff "$RUNNER_TEMP/pr.diff" >> "$GITHUB_OUTPUT"
+          elif [ -n "$GOAL" ]; then
+            ./scripts/test-drive-input.py --out test-drive-input --sha "$SHA" --goal "$GOAL" >> "$GITHUB_OUTPUT"
+          else
+            echo "drive=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        if: steps.drive.outputs.drive == 'true'
+        with:
+          name: test-drive-input-${{ github.run_id }}
+          path: test-drive-input
+          retention-days: 7
+          overwrite: true
+
       - name: Read CI's changed paths
         id: read
         env:
@@ -80,13 +183,29 @@ jobs:
 
   smoke:
     runs-on: [self-hosted, macOS, ARM64, ios-physical]
-    timeout-minutes: 40
+    # 40 for the smoke, up to 45 more for a test drive.
+    timeout-minutes: 90
     needs: changes
     if: needs.changes.outputs.run == 'true'
+    outputs:
+      smoke: ${{ steps.smoke.outcome }}
     env:
       LANG: en_US.UTF-8
       LC_ALL: en_US.UTF-8
+      DRIVE: ${{ needs.changes.outputs.drive }}
     steps:
+      - name: Report test drive status as pending
+        if: needs.changes.outputs.drive == 'true' && needs.changes.outputs.pr != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.changes.outputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/statuses/$SHA" \
+            -d "{\"state\":\"pending\",\"context\":\"Test drive\",\"description\":\"Waiting for the smoke on the CI phone\",\"target_url\":\"$RUN_URL\"}"
+
       - name: Report smoke status as pending
         if: github.event_name == 'workflow_run'
         env:
@@ -102,7 +221,7 @@ jobs:
 
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ needs.changes.outputs.sha }}
 
       # Not the whole landing-github-pages mirror: see the script. A commit
       # from before it (an older build tag or PR head) fetches them all.
@@ -121,6 +240,7 @@ jobs:
         run: security unlock-keychain -p "$KEYCHAIN_PASSWORD" ~/Library/Keychains/login.keychain-db
 
       - name: "Run appium smoke (flavor: six)"
+        id: smoke
         env:
           IOS_AUTO_SELECT_FIRST: "1"
           SHOW_XCODE_LOG: "0"
@@ -177,3 +297,177 @@ jobs:
             automation/appium/output/*.png
           if-no-files-found: warn
           retention-days: 14
+
+      # ---- Test drive: only after a green smoke, on the build it installed.
+
+      - uses: actions/download-artifact@v8
+        if: success() && env.DRIVE == 'true'
+        with:
+          name: test-drive-input-${{ github.run_id }}
+          path: test-drive-input
+
+      # The smoke may end on the inactive account; the drive runs on the active one.
+      - name: Set the test drive account
+        if: success() && env.DRIVE == 'true'
+        env:
+          ACTIVE: ${{ secrets.BLOKADA_ACTIVE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          cd automation/appium/wdio
+          eval "$(node scripts/setup-session.mjs)"
+          xcrun devicectl device process launch --terminate-existing --device "$IOS_UDID" net.blocka.app -- -restoreAccountId "$ACTIVE" >/dev/null
+          echo "IOS_UDID=$IOS_UDID" >> "$GITHUB_ENV"
+          echo "IOS_DEVICE_NAME=$IOS_DEVICE_NAME" >> "$GITHUB_ENV"
+
+      # The bridge and the driving rules come from main, as in device-review.yml,
+      # so the PR under test cannot loosen its own guardrails. Before the rules
+      # land on main, a dispatch from the branch uses the branch's copy.
+      - name: Start the test drive session
+        if: success() && env.DRIVE == 'true'
+        env:
+          REVIEW_FLAVORS: six
+        run: |
+          set -euo pipefail
+          git fetch --quiet --depth=1 origin main
+          git show FETCH_HEAD:automation/appium/wdio/scripts/review-session.mjs > automation/appium/wdio/scripts/review-session.mjs
+          if git cat-file -e FETCH_HEAD:automation/appium/review/drive-rules.md 2>/dev/null; then
+            git show FETCH_HEAD:automation/appium/review/drive-rules.md > automation/appium/review/drive-rules.md
+          fi
+          test -s automation/appium/review/drive-rules.md
+          cd automation/appium/wdio
+          npm ci > /dev/null
+          nohup node scripts/review-session.mjs serve six > "$RUNNER_TEMP/review-session.log" 2>&1 &
+          for _ in $(seq 1 90); do
+            if node scripts/review-session.mjs send ui.summary > /dev/null 2>&1; then
+              echo "test drive session ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/review-session.log"
+          echo "::error::the test drive session did not start"
+          exit 1
+
+      # Signing is done: the app is installed and WebDriverAgent is up. Locking
+      # the login keychain before the agent starts keeps it out of reach of
+      # anything the agent runs. The next job on this runner unlocks it again.
+      - name: Lock the login keychain
+        if: success() && env.DRIVE == 'true'
+        run: security lock-keychain ~/Library/Keychains/login.keychain-db
+
+      - name: Test drive
+        id: claude
+        if: success() && env.DRIVE == 'true'
+        continue-on-error: true
+        timeout-minutes: 40
+        # Same pin as dependabot-auto-merge.yml and device-review.yml; Dependabot bumps all three.
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          # The actor is whoever pushed the commit CI ran on, which can be an
+          # agent's bot. Who may get a test drive is decided before this:
+          # same-repo PRs by owners, members and collaborators.
+          allowed_bots: '*'
+          # As in device-review.yml: file tools stay inside the checkout, and
+          # dontAsk denies whatever the allow rules do not cover.
+          settings: |
+            {"permissions": {"blockReadsOutsideWorkingDirectories": true}}
+          claude_args: |
+            --max-turns 150
+            --permission-mode dontAsk
+            --allowed-tools "Read(./**),Bash(node automation/appium/wdio/scripts/review-session.mjs send:*)"
+            --disallowed-tools "Write,Edit,WebFetch,WebSearch"
+            --json-schema '{"type":"object","properties":{"summary":{"type":"string"},"steps":{"type":"array","items":{"type":"object","properties":{"step":{"type":"string"},"result":{"type":"string","enum":["pass","fail","unchecked"]},"reason":{"type":"string","enum":["guardrail","account","family","scheduled","second-device","system-setting","unreached"]},"expected":{"type":"string"},"seen":{"type":"string"},"screenshots":{"type":"array","items":{"type":"string"}}},"required":["step","result"]}}},"required":["summary","steps"]}'
+          prompt: |
+            You are the test drive of a change to the Blokada iOS app, on a real
+            iPhone in CI. Blokada 6 is installed from the commit under test
+            (${{ needs.changes.outputs.sha }}), onboarded by the smoke suite that just
+            passed, and signed in to an active test account. Blokada Family is not
+            installed.
+
+            Read automation/appium/review/drive-rules.md first and follow it.
+
+            What to check is in test-drive-input/verify.md. For a PR it holds the
+            PR's Verify section and its diff. Plan the shortest test drive that
+            checks what the Verify section asks, using the diff to find the screens
+            and the automation ids (an id `automation.foo` in the code is the
+            selector `~automation.foo`), then run it. For a goal, explore toward it.
+
+            Return one step per thing you checked, in order:
+            - pass: you saw it work as expected.
+            - fail: you saw it behave differently. Fill expected, seen and the
+              screenshots you took (review-<name>.png).
+            - unchecked: you could not check it, with reason guardrail, account,
+              family (it needs Blokada Family), scheduled, second-device,
+              system-setting, or unreached (you could not get to it).
+            Never report a pass for something you did not see. With a goal, report
+            each screen you visited: pass when it looked and worked right, fail for
+            anything broken such as a blank screen, error text, a stuck spinner or
+            a control that does nothing. Take a screenshot of each screen you
+            judge. summary is one line on the overall result, under 200 characters.
+
+      - name: Save the test drive
+        if: always() && env.DRIVE == 'true' && steps.smoke.outcome == 'success'
+        env:
+          OUTPUT: ${{ steps.claude.outputs.structured_output }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/test-drive/shots"
+          if [ -n "$OUTPUT" ]; then printf '%s' "$OUTPUT" > "$RUNNER_TEMP/test-drive/review.json"; fi
+          node automation/appium/wdio/scripts/review-session.mjs send stop > /dev/null 2>&1 || true
+          cp "$RUNNER_TEMP/review-session.log" "$RUNNER_TEMP/test-drive/" 2>/dev/null || true
+          shopt -s nullglob
+          for png in automation/appium/output/review-*.png; do cp "$png" "$RUNNER_TEMP/test-drive/shots/"; done
+
+      - uses: actions/upload-artifact@v7
+        if: always() && env.DRIVE == 'true' && steps.smoke.outcome == 'success'
+        with:
+          name: test-drive-${{ github.run_id }}
+          path: ${{ runner.temp }}/test-drive
+          if-no-files-found: warn
+          retention-days: 14
+          overwrite: true
+
+  # Posts the test drive's PR comment and "Test drive" status from a hosted
+  # runner, away from the phone and the agent. Also runs when the smoke failed
+  # or was skipped, so a PR that asked for a test drive always gets a status.
+  publish_test_drive:
+    name: Publish test drive
+    needs: [changes, smoke]
+    if: ${{ !cancelled() && needs.changes.outputs.drive == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      statuses: write
+    steps:
+      # main's publish script on workflow_run, not the PR's.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: test-drive-input-${{ github.run_id }}
+          path: test-drive-input
+
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: test-drive-${{ github.run_id }}
+          path: test-drive
+
+      - name: Publish the test drive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SMOKE: ${{ needs.smoke.outputs.smoke || needs.smoke.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          ./scripts/test-drive-publish.py --meta test-drive-input/meta.json \
+            --review test-drive/review.json --shots test-drive/shots --smoke "$SMOKE" \
+            --repo "$GITHUB_REPOSITORY" --run-url "$RUN_URL" | tee report.md
+          sed '$d' report.md >> "$GITHUB_STEP_SUMMARY"
