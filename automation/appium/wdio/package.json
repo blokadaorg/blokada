@@ -29,7 +29,7 @@
     "chai": "^6.3.0",
     "pixelmatch": "^8.0.0",
     "pngjs": "^7.0.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   },
   "overrides": {
     "serialize-javascript": "^7.0.5",
