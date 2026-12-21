@@ -321,6 +321,8 @@ final class StuckTunnelPause {
     private var resumed = false
     private var pendingDone: (() -> Void)?
     private var pauses = 0
+    // The pause whose stop grace is running; the timeout leaves it to finish.
+    private var graceFor = 0
 
     // Watches the app status to cancel the reminder on resume. A paused app
     // reads deactivated, like other reasons, so the reminder itself follows
@@ -359,7 +361,7 @@ final class StuckTunnelPause {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + StuckTunnelPause.pauseTimeout) { [weak self] in
             // iOS ends the background time around now anyway.
-            guard let self = self, self.pauses == thisPause else { return }
+            guard let self = self, self.pauses == thisPause, self.graceFor != thisPause else { return }
             self.finish()
         }
     }
@@ -393,6 +395,7 @@ final class StuckTunnelPause {
                 }
             })
             .store(in: &cancellables)
+        graceFor = thisPause
         DispatchQueue.main.asyncAfter(deadline: .now() + StuckTunnelPause.stopGrace) { [weak self] in
             guard let self = self, self.pauses == thisPause else { return }
             self.finish()
