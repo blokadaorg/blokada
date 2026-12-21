@@ -305,8 +305,8 @@ final class StuckTunnelPause {
     // Within the ~30 s of background time iOS gives a notification action,
     // with room for a cold start of the app and its Flutter engine.
     private static let pauseTimeout: TimeInterval = 25
-    // The app reads paused before it asks iOS to stop the tunnel, so the
-    // background time is kept a little longer for that call to go out.
+    // The pause command can finish before iOS has stopped the tunnel, so the
+    // background time is kept a little longer for that to go through.
     private static let stopGrace: TimeInterval = 2
 
     @Injected(\.app) private var app
@@ -315,25 +315,23 @@ final class StuckTunnelPause {
 
     private var cancellables = Set<AnyCancellable>()
     private var started = false
-    private var reminderRequested = false
     private var reminderScheduled = false
-    // The reminder follows only a move from active to paused: while the app
-    // starts it can read deactivated before its real status loads.
-    private var lastState: AppState?
-    private var sawActive = false
+    // Set by a resume, so a reminder whose scheduling finishes after it is
+    // removed again.
+    private var resumed = false
     private var pendingDone: (() -> Void)?
     private var pauses = 0
 
-    // Watches the app status to schedule the reminder once the app reads
-    // paused, and to cancel it on resume.
+    // Watches the app status to cancel the reminder on resume. A paused app
+    // reads deactivated, like other reasons, so the reminder itself follows
+    // the result of the pause command instead.
     func start() {
         guard !started else { return }
         started = true
         Publishers.CombineLatest(app.appStateHot, app.workingHot)
             .receive(on: RunLoop.main)
             .sink { [weak self] state, working in
-                // Reconfiguring also reads as deactivated; wait for it to settle.
-                if !working { self?.onAppState(state) }
+                if !working && state == .Activated { self?.onResumed() }
             }
             .store(in: &cancellables)
     }
@@ -342,53 +340,42 @@ final class StuckTunnelPause {
         BlockaLogger.w("StuckTunnel", "Pausing from the stuck tunnel prompt")
         start()
         finish()
-        reminderRequested = true
-        sawActive = lastState == .Activated
         pendingDone = done
         pauses += 1
         let thisPause = pauses
-        commands.execute(.pause, "local")
-        DispatchQueue.main.asyncAfter(deadline: .now() + StuckTunnelPause.pauseTimeout) { [weak self] in
-            // Not paused by now: iOS ends the background time anyway, and a
-            // later unrelated pause must not get this reminder.
-            guard let self = self, self.pauses == thisPause else { return }
-            // A cold start may pause before the app ever read active; paused
-            // by now still earns the reminder.
-            if self.reminderRequested && self.lastState == .Paused {
-                // Finishes after the stop grace, like the regular path.
-                self.scheduleReminder()
-                return
+        // Queued until Flutter is ready on a cold start; the reminder follows
+        // whenever it completes, also after the background time ran out.
+        commands.executeWithCompletion(.pause, "local") { result in
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, self.pauses == thisPause else { return }
+                switch result {
+                case .success:
+                    self.scheduleReminder(thisPause)
+                case .failure(let err):
+                    BlockaLogger.e("StuckTunnel", "Pause failed: \(err)")
+                    self.finish()
+                }
             }
-            self.reminderRequested = false
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + StuckTunnelPause.pauseTimeout) { [weak self] in
+            // iOS ends the background time around now anyway.
+            guard let self = self, self.pauses == thisPause else { return }
             self.finish()
         }
     }
 
-    private func onAppState(_ state: AppState) {
-        lastState = state
-        switch state {
-        case .Activated:
-            if reminderRequested {
-                // The pause is still on its way.
-                sawActive = true
-                return
-            }
-            // Removed on every resume: iOS keeps a reminder scheduled before
-            // the app was relaunched, when this flag is false.
-            if reminderScheduled { BlockaLogger.w("StuckTunnel", "Resumed, reminder cancelled") }
-            reminderScheduled = false
-            removeReminder()
-        case .Paused, .Deactivated:
-            guard reminderRequested, sawActive else { return }
-            scheduleReminder()
-        case .New:
-            break
-        }
+    private func onResumed() {
+        resumed = true
+        // Removed on every resume: iOS keeps a reminder scheduled before the
+        // app was relaunched, when this flag is false.
+        if reminderScheduled { BlockaLogger.w("StuckTunnel", "Resumed, reminder cancelled") }
+        reminderScheduled = false
+        removeReminder()
     }
 
-    private func scheduleReminder() {
-        reminderRequested = false
+    private func scheduleReminder(_ thisPause: Int) {
         reminderScheduled = true
+        resumed = false
         let at = Date().addingTimeInterval(StuckTunnelPause.reminderDelay)
         common.scheduleNotification(id: NOTIF_STUCK_TUNNEL_REMINDER, when: at)
             .sink(onFailure: { err in
@@ -398,7 +385,7 @@ final class StuckTunnelPause {
                     guard let self = self else { return }
                     // Resumed while it was being scheduled: the resume
                     // found nothing to remove yet.
-                    if self.lastState == .Activated && !self.reminderRequested {
+                    if self.resumed {
                         self.removeReminder()
                         return
                     }
@@ -406,7 +393,6 @@ final class StuckTunnelPause {
                 }
             })
             .store(in: &cancellables)
-        let thisPause = pauses
         DispatchQueue.main.asyncAfter(deadline: .now() + StuckTunnelPause.stopGrace) { [weak self] in
             guard let self = self, self.pauses == thisPause else { return }
             self.finish()
