@@ -7,7 +7,7 @@ Co wyróżnia Blokadę
 • Filtrowanie w chmurze — reklamy są blokowane, zanim dotrą do Twojego urządzenia, bez obciążania baterii ani danych.
 • Wbudowany VPN WireGuard® — nowoczesny, szybki, bez logów. Szyfruj cały ruch jednym dotknięciem.
 • Szyfrowany DNS — DNS-over-HTTPS ukrywa Twoje zapytania przed siecią, z której korzystasz.
-• Jedna subskrypcja na wszystkie urządzenia — Android, iOS, Windows, macOS, Linux. Przełączaj się między nimi swobodnie.
+• Jedna subskrypcja na wszystkie urządzenia. Przełączaj się między nimi swobodnie.
 • Ochrona systemowa — blokowanie na poziomie DNS w aplikacjach, przeglądarkach i grach.
 
 Co zyskujesz

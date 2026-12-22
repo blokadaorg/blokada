@@ -7,7 +7,7 @@ Det här skiljer Blokada från andra
 • Molnbaserad filtrering — annonserna stoppas innan de når din enhet, så varken batteri eller surf belastas.
 • Inbyggt WireGuard® VPN — modernt, snabbt, utan loggar. Kryptera all din trafik med en knapptryckning.
 • Krypterad DNS — DNS-over-HTTPS gör att dina DNS-uppslag inte syns för nätverket du är uppkopplad mot.
-• Ett abonnemang, alla enheter — Android, iOS, Windows, macOS, Linux. Hoppa fritt mellan dem.
+• Ett abonnemang, alla enheter. Hoppa fritt mellan dem.
 • Systemövergripande skydd — DNS-baserad blockering i appar, på webben och i spel.
 
 Det här får du
