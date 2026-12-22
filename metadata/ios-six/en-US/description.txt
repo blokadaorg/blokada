@@ -7,7 +7,7 @@ Why Blokada is different
 • Cloud-based filtering — ads are blocked before they reach your device, so there is no battery or data overhead.
 • Built-in WireGuard® VPN — modern, fast, no-log. Encrypt all your traffic with one tap.
 • Encrypted DNS — DNS-over-HTTPS keeps your browsing queries private from your network.
-• One subscription, every device — Android, iOS, Windows, macOS, Linux. Move freely between them.
+• One subscription, every device. Move freely between them.
 • Systemwide protection — DNS-level blocking across apps, browsers, and games.
 
 What you get

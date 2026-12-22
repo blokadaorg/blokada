@@ -7,7 +7,7 @@ Was Blokada anders macht
 • Cloud-basiertes Filtern – Werbung wird blockiert, bevor sie Ihr Gerät erreicht. Kein Akku- oder Datenoverhead.
 • Integriertes WireGuard®-VPN – modern, schnell, ohne Logs. Verschlüsseln Sie Ihren Datenverkehr per Antippen.
 • Verschlüsseltes DNS – DNS-over-HTTPS hält Ihre Anfragen vor Ihrem Netzwerk geheim.
-• Ein Abo, alle Geräte – Android, iOS, Windows, macOS, Linux. Wechseln Sie frei zwischen ihnen.
+• Ein Abo, alle Geräte. Wechseln Sie frei zwischen ihnen.
 • Systemweiter Schutz – Blockieren auf DNS-Ebene in Apps, Browsern und Spielen.
 
 Was Sie davon haben
