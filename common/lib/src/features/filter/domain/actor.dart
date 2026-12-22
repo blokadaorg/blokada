@@ -19,17 +19,35 @@ class FilterActor with Logging, Actor {
   // would make every catalog check below warn.
   bool _isRealCatalog = false;
 
+  /// The last catalog request failed and no new one was started. A reload runs
+  /// from a config change, so nobody else sees its error and could retry.
+  bool get catalogFailed => _catalogFailed;
+  bool _catalogFailed = false;
+
   FilterActor() {
     _userConfig.onChange.listen((_) => reload(Markers.filter));
     _selectedFilters.change(Markers.filter, []);
   }
 
+  /// Fetches the catalog unless a usable one is cached. In v6 the freemium
+  /// sample does not count: after an upgrade it would match none of the lists
+  /// saved for the device, and [_defaults] would then replace them.
   maybeGetLists(Marker m) async {
-    if (_lists.isEmpty || _needsReload) {
-      _lists = await _apiLists.get(m);
+    final isSample = !Core.act.isFamily && !_hasRealCatalog(_lists);
+    if (_lists.isEmpty || _needsReload || isSample) {
+      _catalogFailed = false;
+      try {
+        _lists = await _apiLists.get(m);
+      } catch (_) {
+        _catalogFailed = true;
+        rethrow;
+      }
       _needsReload = false;
     }
   }
+
+  bool _hasRealCatalog(List<JsonListItem> lists) =>
+      lists.any((it) => it.path.startsWith("mirror/v5/"));
 
   Map<ListHashId, ListTag> getListsToTags() => _listsToTags;
 
@@ -47,7 +65,7 @@ class FilterActor with Logging, Actor {
       // Check every option, not only selected ones: a renamed or removed list
       // turns its option off in _parse, so a check at lookup time never sees it.
       final knownTags = _listsToTags.values.toSet();
-      _isRealCatalog = _lists.any((it) => it.path.startsWith("mirror/v5/"));
+      _isRealCatalog = _hasRealCatalog(_lists);
       for (final filter in _isRealCatalog ? _knownFilters.get() : <Filter>[]) {
         for (final option in filter.options) {
           final tags = [
@@ -171,13 +189,21 @@ class FilterActor with Logging, Actor {
   _parse(Marker m) async {
     // 1: read filters that we know about (no selections yet)
     final filters = _knownFilters.get();
-    final userConfig = (await _userConfig.now())!;
+    await _userConfig.now();
+    // Read after the wait: the config may have been dropped meanwhile.
+    final userConfig = _userConfig.present;
+    if (userConfig == null && !Core.act.isFamily) {
+      // The device's lists are not known, so neither is the selection. The
+      // defaults must not stand in: they would be saved over those lists.
+      await _selectedFilters.change(m, []);
+      return;
+    }
     final selectedFilters = <FilterSelection>[];
 
     // 2: map user selected lists to internal tags
     // Tags are "vendor/variant", like "oisd/small"
     List<ListTag> selection = [];
-    for (final selectedHashId in userConfig.lists) {
+    for (final selectedHashId in userConfig!.lists) {
       final tag = _listsToTags[selectedHashId];
       if (tag == null) {
         if (_isRealCatalog) {
@@ -236,6 +262,7 @@ class FilterActor with Logging, Actor {
     final filters = _knownFilters.get();
     final selectedFilters = await _selectedFilters.now();
     final userConfig = _userConfig.present;
+    if (userConfig == null && !Core.act.isFamily) return; // Dropped, see _parse.
 
     // 1. figure out how to activate each filter
     Set<ListHashId> shouldBeLists = {};
@@ -312,6 +339,7 @@ class FilterActor with Logging, Actor {
   /// defaults.
   _defaults(Marker m) async {
     final selectedFilters = await _selectedFilters.now();
+    if (_userConfig.present == null && !Core.act.isFamily) return; // Dropped, see _parse.
 
     // Do nothing if has selections
     final hasSelection = Core.act.isFamily
