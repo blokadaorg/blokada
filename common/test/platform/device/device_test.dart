@@ -211,6 +211,67 @@ void main() {
       });
     });
 
+    // A fetch also waits for storage after the response arrived. A switch in
+    // that time must not let the old account's response through.
+    test("aSwitchWhileThePauseOriginIsStoredDropsTheResponse", () async {
+      await withTrace((m) async {
+        final (subject, api, _) = await boot();
+        final held = Completer<void>();
+        final stored = <bool?>[];
+        Core.get<PauseIssuedHereValue>().save = (_, value) async {
+          stored.add(value);
+          if (stored.length == 1) await held.future;
+        };
+        when(api.getDevice(any)).thenAnswer((_) async => JsonDevice(
+              deviceTag: "some-tag",
+              lists: ["a", "b"],
+              retention: "24h",
+              paused: false,
+              pausedForSeconds: 0,
+              safeSearch: false,
+            ));
+        final old = subject.fetch(m, force: true);
+        await pumpEventQueue();
+        expect(stored, [false], reason: "the fetch has to be waiting for storage");
+
+        when(api.getDevice(any)).thenThrow(Exception("offline"));
+        await expectLater(subject.onAccountIdChanged(m), throwsException);
+        held.complete();
+        await old;
+
+        expect(subject.lists, isNull);
+        expect(subject.deviceTag, isNull);
+      });
+    });
+
+    test("aSwitchWhileTheIdentityIsStoredEndsTheFetch", () async {
+      await withTrace((m) async {
+        final (subject, api, account) = await boot();
+        when(account.account).thenReturn(AccountState("testaccount01",
+            JsonAccount(id: "testaccount01", activeUntil: null, active: true, type: "cloud")));
+        final held = Completer<void>();
+        var saves = 0;
+        Core.get<BootstrapIdentityValue>().save = (_, _) async {
+          if (++saves == 1) await held.future;
+        };
+        var changes = 0;
+        subject.addOn(deviceChanged, (_) => changes++);
+        final old = subject.fetch(m, force: true);
+        await pumpEventQueue();
+        expect(saves, 1, reason: "the fetch has to be waiting for storage");
+
+        when(account.account).thenReturn(AccountState("testaccount02",
+            JsonAccount(id: "testaccount02", activeUntil: null, active: true, type: "cloud")));
+        when(api.getDevice(any)).thenThrow(Exception("offline"));
+        await expectLater(subject.onAccountIdChanged(m), throwsException);
+        held.complete();
+        await old;
+
+        expect(subject.lists, isNull);
+        expect(changes, 0, reason: "the old device was announced after the switch");
+      });
+    });
+
     test("anUpgradeDuringAFetchDropsTheSampleDevice", () async {
       await withTrace((m) async {
         final (subject, api, account) = await boot();

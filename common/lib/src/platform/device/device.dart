@@ -187,6 +187,8 @@ abstract class DeviceStoreBase with Store, Logging, Actor, Cooldown, Emitter {
       lastRefresh = now;
       _lastAccountId = _account.account?.id;
       await _publishBootstrapIdentity(m);
+      // Forgotten while that was stored: there is no device to announce.
+      if (forgotten != _forgotten) return;
 
       log(m).pair("pausedForSeconds", pausedForSeconds);
       log(m).pair("tagAfterFetch", deviceTag);
