@@ -32,7 +32,8 @@ class _App {
   final stored = <String, String>{};
 
   /// How long the native side takes to confirm a closed modal.
-  Duration dismissDelay = Duration.zero;
+  /// Null for a confirmation that never comes.
+  Duration? dismissDelay = Duration.zero;
 
   final ops = MockStageOps();
   late StageStore stage;
@@ -73,7 +74,8 @@ class _App {
       Timer(Duration.zero, () => stage.modalShown(i.positionalArguments[0] as StageModal, m));
     });
     when(ops.doDismissModal()).thenAnswer((_) async {
-      Timer(dismissDelay, () => stage.modalDismissed(m));
+      final delay = dismissDelay;
+      if (delay != null) Timer(delay, () => stage.modalDismissed(m));
     });
     Core.register<StageOps>(ops);
     stage = StageStore();
@@ -162,6 +164,18 @@ class _App {
     }
     unawaited(stage.setBackground(m));
     await settle(time);
+  }
+
+  /// Leaves like iOS does: inactive while the app still draws, the stage hears
+  /// of it only once the app is in the background.
+  Future<void> leaveOnIos() async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await settle(const Duration(milliseconds: 100));
+    expect(showsLock, true);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    unawaited(stage.setBackground(m));
+    await settle();
   }
 
   Future<void> comeBack() async {
@@ -298,6 +312,42 @@ void main() {
           app.expectLocked();
         }
 
+        await app.unlock(_pin);
+        app.expectOpen();
+      });
+
+      lockTest("leaving during the fade in the iOS event order keeps the app locked", (app) async {
+        await app.start(flavor, pin: _pin);
+        for (var i = 0; i < 2; i++) {
+          await app.type(_pin);
+          await app.slideUntilFading();
+          await app.leaveOnIos();
+          await app.comeBack();
+          app.expectLocked();
+        }
+
+        await app.unlock(_pin);
+        app.expectOpen();
+      });
+
+      lockTest("a missing dismiss confirmation keeps the lock, and the PIN opens it", (app) async {
+        await app.start(flavor, pin: _pin);
+        await app.type(_pin);
+        app.dismissDelay = null;
+        await app.slideUntilFading();
+        await app.settle(const Duration(milliseconds: 500));
+
+        await app.leave();
+        await app.comeBack();
+        expect(app.stage.route.isForeground(), true);
+        app.expectLocked();
+
+        // It comes after all, too late to count.
+        unawaited(app.stage.modalDismissed(app.m));
+        await app.settle();
+        app.expectLocked();
+
+        app.dismissDelay = Duration.zero;
         await app.unlock(_pin);
         app.expectOpen();
       });
