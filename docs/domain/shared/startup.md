@@ -13,8 +13,8 @@ Verification: Check `StartupPromotionGate` behavior for foreground vs background
 ### Rule: A start without a network ends, and is made up for
 Applies to: v6
 Intent: Whoever opens the app in airplane mode must not be left with a progress state until they kill it.
-Rule: No request that fails during the start keeps the other modules from starting. Home then shows what is known. What is missing (the account, the device's settings, the VPN's locations and leases, the payment library) is fetched again on the next return to the app. A failed fetch neither drops a lease nor switches a running VPN off.
-Scope: Module start, account refresh, device, Plus, payment, notifications.
+Rule: No request that fails during the start keeps the other modules from starting. Home then shows what is known. What is missing (the account, the device's settings, the VPN's locations and leases) is fetched again on the next return to the app, and the payment library is started when the paywall opens. A fetch that fails during the start or a return neither drops a lease nor switches a running VPN off. A failed attempt to switch protection on does not leave Home in progress. If the VPN itself fails, it is switched off as before.
+Scope: Module start, unpausing, account refresh, device, Plus, payment, notifications.
 Non-rules: A network that comes back while the app stays open is not noticed until the next return. Family starts as before.
 Verification: Check `common/test/platform/app/offline_start_test.dart`.
 

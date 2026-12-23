@@ -319,8 +319,15 @@ abstract class AccountRefreshStoreBase with Store, Logging, Actor, Cooldown, Emi
       // Refresh when entering the Settings tab, or foreground after enough time
       if (route.isBecameTab(StageTab.settings) ||
           isCooledDown(Core.config.accountRefreshCooldown)) {
-        await _account.fetch(m);
-        await syncAccount(_account.account, m);
+        try {
+          await _account.fetch(m);
+          await syncAccount(_account.account, m);
+        } catch (e, s) {
+          if (Core.act.isFamily) rethrow;
+          // The next return tries again. Thrown, it would keep the route from
+          // everyone who listens after this, like the check of Private DNS.
+          log(m).e(msg: "Failed refreshing the account", err: e, stack: s);
+        }
       } else {
         // Even when not refreshing, recheck the expiration on foreground
         expiration = expiration.update();

@@ -15,6 +15,7 @@ import 'package:common/src/platform/account/account.dart';
 import 'package:common/src/platform/app/app.dart';
 import 'package:common/src/platform/app/channel.pg.dart';
 import 'package:common/src/platform/app/launch_context.dart';
+import 'package:common/src/platform/app/start/start.dart';
 import 'package:common/src/platform/perm/channel.pg.dart';
 import 'package:common/src/platform/perm/perm.dart';
 import 'package:common/src/platform/plus/plus.dart';
@@ -84,11 +85,16 @@ Map<String, dynamic> _account(String type) => {
 };
 
 class _Perms extends NoOpPermChannel {
+  int reads = 0;
+
   @override
-  Future<PrivateDnsState> getPrivateDnsState() async => PrivateDnsState(
-    kind: PrivateDnsStateKind.enabled,
-    serverUrl: 'pixel-$_tag.cloud.blokada.org',
-  );
+  Future<PrivateDnsState> getPrivateDnsState() async {
+    reads++;
+    return PrivateDnsState(
+      kind: PrivateDnsStateKind.enabled,
+      serverUrl: 'pixel-$_tag.cloud.blokada.org',
+    );
+  }
 
   @override
   Future<bool> doVpnEnabled() async => true;
@@ -239,6 +245,25 @@ void main() {
       expect(Core.get<AccountStore>().account?.id, 'testaccount01');
       expect(app.payments.inits, 1);
       expect(app.status, AppStatus.activatedCloud);
+    });
+
+    test('stays usable when protection is switched on while still offline', () async {
+      final app = await _coldStart();
+      await expectLater(Core.get<AppStartStore>().unpauseApp(Markers.testing), throwsException);
+      expect(app.status, AppStatus.deactivated);
+
+      app.api.offline = false;
+      await app.comeBack();
+      expect(app.status, AppStatus.activatedCloud);
+    });
+
+    test('tells everyone about a return that is still offline', () async {
+      final app = await _coldStart();
+      Core.config.accountRefreshCooldown = Duration.zero;
+      final perms = Core.get<PermChannel>() as _Perms;
+      perms.reads = 0;
+      await app.comeBack();
+      expect(perms.reads, greaterThan(0), reason: 'Private DNS is read again');
     });
 
     test('goes on when the payment library does not start', () async {
