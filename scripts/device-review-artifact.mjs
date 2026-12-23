@@ -5,8 +5,8 @@
 //
 //   device-review-artifact.mjs encrypt DIR FILE   DIR as an encrypted archive
 //   device-review-artifact.mjs decrypt FILE DIR   the reverse; checks before it writes
-//   device-review-artifact.mjs result LOG FILE    the agent's structured output from its
-//                                                 execution log
+//   device-review-artifact.mjs result LOG FILE    the agent's structured output from the
+//                                                 execution log of a successful run
 //
 // encrypt and decrypt read the key from REVIEW_ARTIFACT_KEY, never from an
 // argument. Node's own crypto, because the macOS and Ubuntu runners both have
@@ -84,12 +84,14 @@ function result(log, file) {
   let output;
   try {
     const messages = JSON.parse(readFileSync(log, "utf8"));
-    output = messages.findLast((message) => message.type === "result")?.structured_output;
+    const last = messages.findLast((message) => message.type === "result");
+    // A failed run can carry output too, and must not count as a review.
+    if (last?.subtype === "success" && !last.is_error) output = last.structured_output;
   } catch {
     // The parse error would quote the log. The publish job reports the gap.
   }
   if (output === undefined) {
-    process.stderr.write("::warning::the review agent left no structured output\n");
+    process.stderr.write("::warning::the review agent left no usable output\n");
     return;
   }
   writeFileSync(file, JSON.stringify(output));

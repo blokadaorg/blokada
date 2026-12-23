@@ -393,11 +393,12 @@ jobs:
             around it. summary is one line, under 100 characters.
 
       # From the agent's execution log file, not the structured_output output:
-      # the runner prints a step's env to the job log.
+      # the runner prints a step's env to the job log. The log also exists after a
+      # failed agent run, whose output is not a review.
       - name: Save the review
         if: always()
         env:
-          EXECUTION_LOG: ${{ steps.claude.outputs.execution_file }}
+          EXECUTION_LOG: ${{ steps.claude.outcome == 'success' && steps.claude.outputs.execution_file || '' }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/device-review/shots"

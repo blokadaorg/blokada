@@ -76,7 +76,7 @@ test("a missing folder fails", () => {
 
 test("result copies the agent's structured output and prints none of it", () => {
   const output = { items: [{ pr: 1, result: "pass", summary: "agent text" }] };
-  const messages = [{ type: "system" }, { type: "result", subtype: "success", structured_output: output }];
+  const messages = [{ type: "system" }, { type: "result", subtype: "success", is_error: false, structured_output: output }];
   writeFileSync(join(root, "log.json"), JSON.stringify(messages));
   const result = run(["result", "log.json", "review.json"]);
   assert.equal(result.status, 0, result.stderr);
@@ -86,8 +86,12 @@ test("result copies the agent's structured output and prints none of it", () => 
 
 test("result without output warns, writes nothing and does not fail the step", () => {
   writeFileSync(join(root, "none.json"), JSON.stringify([{ type: "result", subtype: "error_max_turns" }]));
+  // A run that failed can carry output too; it is not a review.
+  const failed = { type: "result", subtype: "success", is_error: true, structured_output: { items: [] } };
+  writeFileSync(join(root, "failed.json"), JSON.stringify([failed]));
+  writeFileSync(join(root, "limit.json"), JSON.stringify([{ ...failed, subtype: "error_max_turns", is_error: false }]));
   writeFileSync(join(root, "broken.json"), "agent text, not JSON");
-  for (const log of ["none.json", "broken.json", "absent.json", ""]) {
+  for (const log of ["none.json", "failed.json", "limit.json", "broken.json", "absent.json", ""]) {
     const result = run(["result", log, "review.json"]);
     assert.equal(result.status, 0);
     assert.match(result.stderr, /^::warning::/);
