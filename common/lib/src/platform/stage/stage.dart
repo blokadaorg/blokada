@@ -169,6 +169,10 @@ abstract class StageStoreBase with Store, Logging, Actor, ValueEmitter<StageRout
   Completer? _modalCompleter;
   Completer? _dismissModalCompleter;
 
+  // Completes once the modal being dismissed is off the route, unlike
+  // _dismissModalCompleter, which completes just before that.
+  Completer? _modalGoneCompleter;
+
   StageStoreBase() {
     willAcceptOnValue(routeChanged);
     willAcceptOn([willEnterBackground]);
@@ -331,6 +335,12 @@ abstract class StageStoreBase with Store, Logging, Actor, ValueEmitter<StageRout
   Future<void> showModal(StageModal modal, Marker m) async {
     return await log(m).trace("showModal", (m) async {
       log(m).i("modal: $modal");
+      // A lock that is being dismissed still counts as shown. Without waiting,
+      // locking again in that moment does nothing and the app stays open.
+      if (modal == StageModal.lock && route.modal == modal) {
+        await _modalGoneCompleter?.future;
+      }
+
       if (route.modal != modal) {
         if (!isReady || (!_isForeground && !_modalIsException(modal))) {
           _modalToShow = modal;
@@ -383,13 +393,23 @@ abstract class StageStoreBase with Store, Logging, Actor, ValueEmitter<StageRout
         }
 
         _dismissModalCompleter = Completer();
-        // await setReady(false);
-        await _ops.doDismissModal();
-        await _dismissModalCompleter?.future;
-        // await setReady(true);
-        _dismissModalCompleter = null;
+        final modalGone = _modalGoneCompleter = Completer();
+        final Future<void> updated;
+        try {
+          // await setReady(false);
+          await _ops.doDismissModal();
+          await _dismissModalCompleter?.future;
+          // await setReady(true);
+          _dismissModalCompleter = null;
 
-        await _updateModal(null, m);
+          // Takes the modal off the route right away, then tells the listeners,
+          // which may take long: a waiting lock must not wait for them.
+          updated = _updateModal(null, m);
+        } finally {
+          _modalGoneCompleter = null;
+          modalGone.complete();
+        }
+        await updated;
       } else {
         await _ops.doDismissModal();
       }
@@ -407,7 +427,7 @@ abstract class StageStoreBase with Store, Logging, Actor, ValueEmitter<StageRout
     });
   }
 
-  _updateModal(StageModal? modal, Marker m) async {
+  Future<void> _updateModal(StageModal? modal, Marker m) async {
     route = route.newModal(modal);
     await emitValue(routeChanged, route, m);
     await _actOnModal(modal, m);
