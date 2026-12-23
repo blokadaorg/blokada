@@ -560,6 +560,22 @@ passed. Without `BLOKADA_FAMILY_ACCOUNT_ID` Family is not reviewed and its PRs
 come out unclear. It
 holds no store keys and never promotes.
 
+The jobs hand their files over encrypted (`scripts/device-review-artifact.mjs`,
+AES-256-GCM) with the repo secret `DEVICE_REVIEW_ARTIFACT_KEY`, and the publish
+job's log and step summary carry only the verdict; the report is in the
+milestone.
+Without the secret, or with one under 32 characters, the run fails before it
+uploads anything or uses the phone. The agent's step never gets the key. A
+debug rerun would print the agent's transcript, so do not use one. To open an
+artifact, with the key from the password manager:
+
+```bash
+gh run download RUN_ID --repo blokadaorg/blokada -n device-review-RUN_ID
+read -rs REVIEW_ARTIFACT_KEY && export REVIEW_ARTIFACT_KEY
+./scripts/device-review-artifact.mjs decrypt device-review.enc device-review
+unset REVIEW_ARTIFACT_KEY
+```
+
 The phone is exclusive because the one `ios-physical` runner takes one job at a
 time, as with `appium-smoke.yml`. The third-party keyboard and a free-form
 support chat stay the operator's spot-checks: the CI phone keeps the stock

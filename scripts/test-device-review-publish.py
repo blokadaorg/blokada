@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
 """Tests for scripts/device-review-publish.py: python3 scripts/test-device-review-publish.py"""
 
+import contextlib
 import importlib.util
+import io
+import json
 import os
+import tempfile
 import unittest
+from unittest import mock
 
 spec = importlib.util.spec_from_file_location(
     "publish", os.path.join(os.path.dirname(os.path.abspath(__file__)), "device-review-publish.py")
@@ -211,6 +216,34 @@ class VerdictTest(unittest.TestCase):
         old = "Device review of build 1232, cut short\npass    #1 x\nNote: keep me"
         merged = publish.merge_description(old, "26.11.1232", "R")
         self.assertEqual(merged, "R\n\npass    #1 x\nNote: keep me")
+
+
+class OutputTest(unittest.TestCase):
+    def run_main(self, *extra):
+        with tempfile.TemporaryDirectory() as root:
+            paths = {"scope": SCOPE, "review": {"items": [
+                {"pr": 1430, "result": "pass", "summary": "agent words", "flavor": "both"}]}}
+            for name, value in paths.items():
+                with open(os.path.join(root, name), "w") as handle:
+                    json.dump(value, handle)
+            argv = ["publish", "--scope", f"{root}/scope", "--review", f"{root}/review", "--shots", f"{root}/none",
+                    "--smoke", "success", "--version", "26.11.1232", "--build", "1232", "--run-url", "https://run",
+                    "--run-id", "42-1", "--date", "2026-11-10", *extra]
+            out = io.StringIO()
+            with mock.patch("sys.argv", argv), mock.patch.object(publish, "write_milestone") as write, \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                self.assertEqual(publish.main(), 0)
+            return out.getvalue(), write
+
+    def test_job_log_gets_the_verdict_and_the_milestone_the_report(self):
+        printed, write = self.run_main()
+        self.assertEqual(printed, "Verdict: hold. The report is in the release milestone 26.11.1232.\n")
+        self.assertIn("agent words (#538, #540)", write.call_args.args[1])
+
+    def test_dry_run_prints_the_report_and_writes_nothing(self):
+        printed, write = self.run_main("--dry-run")
+        self.assertIn("agent words", printed)
+        write.assert_not_called()
 
 
 if __name__ == "__main__":
