@@ -239,9 +239,19 @@ abstract class DeviceStoreBase with Store, Logging, Actor, Cooldown, Emitter {
   Future<void> onRouteChanged(StageRouteState route, Marker m) async {
     if (!route.isForeground()) return;
     if (!route.isMainRoute()) return;
+    if (Core.act.isFamily) return; // As [fetch], which does nothing there.
+    // Not before there is an account: the API would wait for one, and with it
+    // the stage and everyone who listens after this.
+    if (_account.account == null) return;
 
     return await log(m).trace("fetchDevice", (m) async {
-      await fetch(m);
+      try {
+        await fetch(m);
+      } catch (e, s) {
+        // The next return tries again. Thrown, it would keep the route from
+        // everyone who listens after this, like the check of Private DNS.
+        log(m).e(msg: "Failed refreshing the device", err: e, stack: s);
+      }
     });
   }
 

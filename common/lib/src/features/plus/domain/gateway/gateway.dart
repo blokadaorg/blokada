@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:common/src/features/api/domain/api.dart';
 import 'package:common/src/core/core.dart';
+import 'package:common/src/platform/account/account.dart';
 import 'package:common/src/platform/stage/channel.pg.dart';
 import 'package:common/src/platform/stage/stage.dart';
 import 'package:common/src/util/cooldown.dart';
@@ -46,6 +47,11 @@ class Gateway {
 }
 
 typedef GatewayId = String;
+
+/// The list of gateways could not be loaded yet, for example without a network.
+/// It says nothing about the chosen one, so unlike an unknown gateway it is no
+/// reason to drop the current lease or a running VPN.
+class GatewaysNotLoadedException implements Exception {}
 
 class CurrentGatewayIdValue extends StringPersistedValue {
   CurrentGatewayIdValue() : super("gateway:jsonSelectedGateway");
