@@ -7,7 +7,7 @@ Por qué Blokada es diferente
 • Filtrado en la nube — los anuncios se bloquean antes de llegar a tu dispositivo, sin gasto extra de batería ni de datos.
 • VPN WireGuard® integrada — moderna, rápida, sin registros. Cifra todo tu tráfico con un toque.
 • DNS cifrado — DNS-over-HTTPS mantiene tus consultas privadas frente a tu red.
-• Una sola suscripción para todos tus dispositivos — Android, iOS, Windows, macOS, Linux. Cámbiate libremente entre ellos.
+• Una sola suscripción para todos tus dispositivos. Cámbiate libremente entre ellos.
 • Protección en todo el sistema — bloqueo a nivel DNS en apps, navegadores y juegos.
 
 Qué obtienes

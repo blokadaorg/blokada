@@ -41,12 +41,7 @@ management uses MobX; payments use Adapty.
 
 ## Development Workflow
 
-**Iterative process:**
-1. **Make code changes**
-2. **Regenerate interfaces** (if modified `libgen/*.dart`): `make regen-ios` (iOS only) or `make regen` (all platforms)
-3. **Check linting**: `fvm flutter analyze` – fix issues immediately
-4. **Ensure tests pass**: `make test` – iterate 1-4 until all tests pass
-5. **Test on device**: Manual verification on physical device
+Before a PR: `fvm flutter analyze` is clean and `make test` passes. For UI or protection changes, also check the app on a simulator, emulator or device. After editing `libgen/*.dart`, or when a build fails on generated signatures, run `make regen-ios` or `make regen-android`.
 
 ### Prerequisites
 
@@ -194,16 +189,6 @@ Never pass a CODE far above the current build counter: store codes must
 increase monotonically, so an inflated value permanently strands every later
 release below it.
 
-## Platform Build Notes
-
-If platform bindings changed and a build or install step starts failing, rerun
-the matching regeneration target before retrying:
-
-- `make regen-ios` for iOS build flows
-- `make regen-android` for Android build flows
-
-This commonly fixes generated-signature mismatches after API changes.
-
 ## Platform-Specific Notes
 
 ### iOS
@@ -214,20 +199,6 @@ This commonly fixes generated-signature mismatches after API changes.
   `flutter_integration.sh prebuild` pre-action. The host has no CocoaPods; the
   module build still runs a vestigial pods pass (flutter/flutter#184590) served
   by the stub podspec in `common/vendor/adapty_flutter`.
-- **iOS 14+ Flutter Debug Limitation**: Flutter debug mode apps cannot launch
-  directly on device without Xcode/Flutter tooling. The `make -C ios run`
-  target defaults to Release mode to bypass this.
-
-#### Mac Support ("Designed for iPad")
-
-If you get provisioning profile errors when selecting Mac as target:
-
-1. **Register Mac device** (requires OTP – must be run manually):
-   ```bash
-   cd ios
-   fastlane run register_device name:"Mac Name" udid:"$(system_profiler SPHardwareDataType | grep 'Provisioning UDID' | awk '{print $3}')" team_id:"HQH5AFGB68"
-   ```
-2. **Regenerate profiles**: `make fastlane-match`
 
 ### Localization
 
@@ -276,37 +247,8 @@ When modifying existing code:
 Treat this as a required maintenance rule for all newly added code and all code
 that is modified.
 
-## iOS Appium Smoke Test
+## Appium smoke tests
 
-- The WebdriverIO + Appium harness lives under `automation/appium/wdio/`.
-- A PR whose description has a `### Verify` section gets a test drive on the CI
-  iPhone after the smoke, reported as a PR comment and the `Test drive` status.
-  An agent that cannot run the app writes public-safe steps there and reads the
-  result to verify its own PR. See "Test drive on PRs" in
-  `automation/appium/README.md`; the `test-drive` skill does the same locally.
-- Device/WebDriverAgent setup steps are documented in `automation/appium/README.md`
-  (UI testing toggle, installing Appium + xcuitest driver, opening WDA in Xcode,
-  setting the development team, and running the initial install).
-- Run the launch smoke test with `make appium-test`. Optional overrides:
-  - `IOS_DEVICE_NAME=<name>` to select a connected device by name.
-  - `IOS_UDID=<udid>` to target a specific device directly.
-- The test spawns the global Appium CLI; when executed from automations or
-  assistants, be prepared to request elevated permission so the process can
-  access the device and CoreSimulator services.
-- The harness takes roughly a minute end-to-end. If `make appium-test` is
-  launched through the CLI tools, bump the command timeout (e.g.
-  `timeout_ms: 180000`) so the wrapper does not abort at the default 90 s.
-- Test artifacts (screenshots and UI XML dumps) are written to
-  `automation/appium/output/` after each run:
-  `wdio-launch-foreground.png`, `wdio-after-power.png`, and
-  `wdio-launch-foreground.xml`.
-- The reusable flows live under `automation/appium/wdio/src/flows/` and the
-  primary smoke spec is `automation/appium/wdio/src/specs/smoke/dns-onboarding.spec.ts`.
-  Assistants can invoke these specs to validate behaviour on a real device
-  (notification handling, DNS provisioning, screenshots, etc.) before or after
-  making code changes.
-- An Android subset runs on an emulator with `make appium-test-android` (build
-  the APK first with `make build-android-six-debug`); see
-  `automation/appium/README.md`. Shared flows pick selectors per platform via
-  `automation/appium/wdio/src/support/platform.ts`, so keep iOS paths unchanged
-  when editing them.
+`make appium-test` (iOS device, about a minute; `IOS_DEVICE_NAME` or `IOS_UDID` picks the device) and `make appium-test-android` (emulator, after `make build-android-six-debug`). Results land in `automation/appium/output/`. Shared flows pick selectors in `automation/appium/wdio/src/support/platform.ts`; keep the iOS paths unchanged when editing them. Setup: `automation/appium/README.md`.
+
+A PR with a `### Verify` section in its description gets a test drive on the CI iPhone after the smoke, reported as a PR comment and the `Test drive` status. If you cannot run the app, write public-safe steps there and read the result to verify your own PR. Details: "Test drive on PRs" in `automation/appium/README.md`; the `test-drive` skill does the same on a local phone.
