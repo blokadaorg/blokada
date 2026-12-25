@@ -5,6 +5,7 @@ import 'package:common/src/platform/stage/channel.pg.dart';
 import 'package:common/src/platform/stage/stage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mockito/annotations.dart';
+import 'package:mockito/mockito.dart';
 
 import '../../tools.dart';
 @GenerateNiceMocks([
@@ -212,6 +213,105 @@ void main() {
         await subject.setReady(true, m);
         await subject.setBackground(m);
         await subject.setForeground(m);
+      });
+    });
+  });
+
+  group("dismissing a modal", () {
+    // Shows [modal] on a stage in the foreground, with the native side
+    // confirming what is shown and leaving dismissals to each test.
+    Future<(StageStore, MockStageOps)> stageShowing(StageModal modal, Marker m) async {
+      final ops = MockStageOps();
+      Core.register<StageOps>(ops);
+      Core.register<Scheduler>(MockScheduler());
+
+      final subject = StageStore();
+      when(ops.doShowModal(any)).thenAnswer((i) async {
+        _simulateConfirmation(() => subject.modalShown(i.positionalArguments[0] as StageModal, m));
+      });
+      await subject.setForeground(m);
+      await subject.showModal(modal, m);
+      expect(subject.route.modal, modal);
+      return (subject, ops);
+    }
+
+    // Leaves and returns the way auto-lock does it, showing the lock on leave.
+    Future<void> leaveAndReturn(StageStore subject, Marker m) async {
+      subject.addOn(willEnterBackground, (m) => subject.showModal(StageModal.lock, m));
+      const limit = Duration(seconds: 5);
+      await subject.setBackground(m).timeout(limit);
+      expect(subject.route.isForeground(), false);
+      expect(subject.route.modal, StageModal.lock);
+      await subject.setForeground(m).timeout(limit);
+      expect(subject.route.isForeground(), true);
+      expect(subject.route.modal, StageModal.lock);
+    }
+
+    test("a lock dismissal that is never confirmed blocks nothing", () async {
+      await withTrace((m) async {
+        final (subject, ops) = await stageShowing(StageModal.lock, m);
+        final dismissal = subject.dismissModal(m);
+
+        await leaveAndReturn(subject, m);
+        await dismissal;
+
+        // The late confirmation is ignored, the next dismissal works.
+        await subject.modalDismissed(m);
+        expect(subject.route.modal, StageModal.lock);
+
+        when(ops.doDismissModal()).thenAnswer((_) async {
+          _simulateConfirmation(() => subject.modalDismissed(m));
+        });
+        await subject.dismissModal(m);
+        expect(subject.route.modal, null);
+      });
+    });
+
+    test("a lock dismissal that throws blocks nothing", () async {
+      await withTrace((m) async {
+        final (subject, ops) = await stageShowing(StageModal.lock, m);
+        when(ops.doDismissModal()).thenAnswer((_) async {
+          await sleepAsync(const Duration(milliseconds: 20));
+          throw Exception("native failed");
+        });
+        final dismissal = expectLater(subject.dismissModal(m), throwsException);
+
+        await leaveAndReturn(subject, m);
+        await dismissal;
+
+        when(ops.doDismissModal()).thenAnswer((_) async {
+          _simulateConfirmation(() => subject.modalDismissed(m));
+        });
+        await subject.dismissModal(m);
+        expect(subject.route.modal, null);
+      });
+    });
+
+    // Passes without the lock's special handling too: other modals must not
+    // notice it.
+    test("another modal is not waited for and closes on a late confirmation", () async {
+      await withTrace((m) async {
+        const modal = StageModal.plusLocationSelect;
+        final (subject, ops) = await stageShowing(modal, m);
+        final dismissal = subject.dismissModal(m);
+
+        // Asking for the modal that is closing returns at once and shows nothing.
+        await subject.showModal(modal, m).timeout(const Duration(milliseconds: 500));
+        verify(ops.doShowModal(modal)).called(1);
+
+        await sleepAsync(const Duration(milliseconds: 1200));
+        expect(subject.route.modal, modal);
+        await subject.modalDismissed(m);
+        await dismissal;
+        expect(subject.route.modal, null);
+
+        await subject.showModal(modal, m);
+        expect(subject.route.modal, modal);
+        verify(ops.doShowModal(modal)).called(1);
+
+        // Closed by the user on the native side, with no dismissal pending.
+        await subject.modalDismissed(m);
+        expect(subject.route.modal, null);
       });
     });
   });
