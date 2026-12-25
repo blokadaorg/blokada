@@ -21,6 +21,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import binding.AppBinding
 import binding.CommandBinding
 import binding.CommonBinding
+import binding.AccountRestoreBinding
 import binding.CoreBinding
 import binding.FamilyBinding
 import binding.PermBinding
@@ -43,6 +44,7 @@ class MainApplication: Application(), ViewModelStoreOwner {
     private lateinit var stage: StageBinding
     private lateinit var http: CommonBinding
     private lateinit var tracer: CoreBinding
+    private lateinit var accountRestore: AccountRestoreBinding
     private lateinit var app: AppBinding
     private lateinit var perm: PermBinding
     private lateinit var family: FamilyBinding
@@ -69,6 +71,7 @@ class MainApplication: Application(), ViewModelStoreOwner {
         app = AppBinding
         http = CommonBinding
         tracer = CoreBinding
+        accountRestore = AccountRestoreBinding
         perm = PermBinding
         family = FamilyBinding
     }
