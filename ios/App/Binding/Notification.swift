@@ -27,6 +27,13 @@ let NOTIF_WEEKLY_REFRESH = "weeklyRefresh"
 let NOTIF_WEEKLY_REPORT = "weeklyReport"
 let NOTIF_ACTIVITY_LOGGING_REMINDER = "activityLoggingReminder"
 let NOTIF_ACCOUNT_RESCUE = "accountRescue"
+let NOTIF_STUCK_TUNNEL_REMINDER = "stuckTunnelReminder"
+
+// The stuck tunnel prompt is posted by the packet tunnel extension; these
+// must match StuckTunnelMonitor.swift there (#381).
+let NOTIF_STUCK_TUNNEL = "stuckTunnel"
+let STUCK_TUNNEL_CATEGORY = "STUCK_TUNNEL_CATEGORY"
+let STUCK_TUNNEL_ACTION_PAUSE = "PAUSE"
 let WEEKLY_REPORT_BACKGROUND_LEAD_MS = 60 * 60 * 1000
 
 // Whether the system will deliver a locally scheduled notification. Provisional
@@ -50,6 +57,8 @@ let WEEKLY_REPORT_CATEGORY = "WEEKLY_REPORT_CATEGORY"
 let WEEKLY_REPORT_ACTION_SEE_MORE = "SEE_MORE"
 let WEEKLY_REPORT_ACTION_OPT_OUT = "OPT_OUT"
 
+// Registers the action categories of Blokada 6 notifications. iOS replaces
+// every category on each call, so all of them are registered here together.
 func registerWeeklyReportCategory() {
     let seeMore = UNNotificationAction(
         identifier: WEEKLY_REPORT_ACTION_SEE_MORE,
@@ -67,7 +76,21 @@ func registerWeeklyReportCategory() {
         intentIdentifiers: [],
         options: []
     )
-    UNUserNotificationCenter.current().setNotificationCategories([category])
+    // No .foreground option: the pause runs with the app in the background,
+    // also from the lock screen, so the user can reach the Wi-Fi login page.
+    let stuckTunnel = UNNotificationCategory(
+        identifier: STUCK_TUNNEL_CATEGORY,
+        actions: [
+            UNNotificationAction(
+                identifier: STUCK_TUNNEL_ACTION_PAUSE,
+                title: L10n.notificationStuckTunnelActionPause,
+                options: []
+            ),
+        ],
+        intentIdentifiers: [],
+        options: []
+    )
+    UNUserNotificationCenter.current().setNotificationCategories([category, stuckTunnel])
 }
 
 struct WeeklyReportPayload: Codable {
@@ -123,7 +146,7 @@ func mapNotificationToUser(_ id: String, _ body: String?) -> UNMutableNotificati
         content.title = L10n.notificationLeaseHeader
         content.subtitle = L10n.notificationVpnExpiredSubtitle
         content.body = L10n.notificationGenericBody
-    } else if id == NOTIF_PAUSE {
+    } else if id == NOTIF_PAUSE || id == NOTIF_STUCK_TUNNEL_REMINDER {
         content.title = L10n.notificationPauseHeader
         content.subtitle = L10n.notificationPauseSubtitle
         content.body = L10n.notificationPauseBody
@@ -237,6 +260,18 @@ class NotificationCenterDelegateHandler: NSObject, UNUserNotificationCenterDeleg
     ) {
         let userInfo = response.notification.request.content.userInfo
 
+        if let id = userInfo["id"] as? String, id == NOTIF_STUCK_TUNNEL {
+            // A tap on the body only opens the app.
+            if response.actionIdentifier == STUCK_TUNNEL_ACTION_PAUSE {
+                // Calling the completion handler ends the background time, so
+                // wait until the app reads paused.
+                StuckTunnelPause.shared.pause(done: completionHandler)
+            } else {
+                completionHandler()
+            }
+            return
+        }
+
         if let id = userInfo["id"] as? String {
             StartupContext.shared.markNotificationTap(notificationId: id)
             let actionId = response.actionIdentifier
@@ -256,4 +291,126 @@ class NotificationCenterDelegateHandler: NSObject, UNUserNotificationCenterDeleg
         completionHandler()
     }
 
+}
+
+// Runs the pause from the stuck tunnel prompt, and the reminder after it
+// (#381). The prompt comes from the packet tunnel extension, which cannot
+// pause by itself: on-demand would restart the tunnel. So the app pauses
+// locally first (the network may block the Blokada API too), then reminds the
+// user 30 min later that protection is still off, unless they resumed.
+final class StuckTunnelPause {
+    static let shared = StuckTunnelPause()
+
+    private static let reminderDelay: TimeInterval = 30 * 60
+    // Within the ~30 s of background time iOS gives a notification action,
+    // with room for a cold start of the app and its Flutter engine.
+    private static let pauseTimeout: TimeInterval = 25
+    // The pause command can finish before iOS has stopped the tunnel, so the
+    // background time is kept a little longer for that to go through.
+    private static let stopGrace: TimeInterval = 2
+
+    @Injected(\.app) private var app
+    @Injected(\.commands) private var commands
+    @Injected(\.common) private var common
+
+    private var cancellables = Set<AnyCancellable>()
+    private var started = false
+    private var reminderScheduled = false
+    // Set by a resume, so a reminder whose scheduling finishes after it is
+    // removed again.
+    private var resumed = false
+    private var pendingDone: (() -> Void)?
+    private var pauses = 0
+    // The pause whose stop grace is running; the timeout leaves it to finish.
+    private var graceFor = 0
+
+    // Watches the app status to cancel the reminder on resume. A paused app
+    // reads deactivated, like other reasons, so the reminder itself follows
+    // the result of the pause command instead.
+    func start() {
+        guard !started else { return }
+        started = true
+        Publishers.CombineLatest(app.appStateHot, app.workingHot)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] state, working in
+                if !working && state == .Activated { self?.onResumed() }
+            }
+            .store(in: &cancellables)
+    }
+
+    func pause(done: @escaping () -> Void) {
+        BlockaLogger.w("StuckTunnel", "Pausing from the stuck tunnel prompt")
+        start()
+        finish()
+        pendingDone = done
+        pauses += 1
+        let thisPause = pauses
+        // Queued until Flutter is ready on a cold start; the reminder follows
+        // whenever it completes, also after the background time ran out.
+        commands.executeWithCompletion(.pause, "local") { result in
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, self.pauses == thisPause else { return }
+                switch result {
+                case .success:
+                    self.scheduleReminder(thisPause)
+                case .failure(let err):
+                    BlockaLogger.e("StuckTunnel", "Pause failed: \(err)")
+                    self.finish()
+                }
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + StuckTunnelPause.pauseTimeout) { [weak self] in
+            // iOS ends the background time around now anyway.
+            guard let self = self, self.pauses == thisPause, self.graceFor != thisPause else { return }
+            self.finish()
+        }
+    }
+
+    private func onResumed() {
+        resumed = true
+        // Removed on every resume: iOS keeps a reminder scheduled before the
+        // app was relaunched, when this flag is false.
+        if reminderScheduled { BlockaLogger.w("StuckTunnel", "Resumed, reminder cancelled") }
+        reminderScheduled = false
+        removeReminder()
+    }
+
+    private func scheduleReminder(_ thisPause: Int) {
+        reminderScheduled = true
+        resumed = false
+        let at = Date().addingTimeInterval(StuckTunnelPause.reminderDelay)
+        common.scheduleNotification(id: NOTIF_STUCK_TUNNEL_REMINDER, when: at)
+            .sink(onFailure: { err in
+                BlockaLogger.e("StuckTunnel", "Could not schedule the paused reminder: \(err)")
+            }, onSuccess: { [weak self] in
+                DispatchQueue.main.async {
+                    guard let self = self else { return }
+                    // Resumed while it was being scheduled: the resume
+                    // found nothing to remove yet.
+                    if self.resumed {
+                        self.removeReminder()
+                        return
+                    }
+                    BlockaLogger.w("StuckTunnel", "Paused, reminder scheduled")
+                }
+            })
+            .store(in: &cancellables)
+        graceFor = thisPause
+        DispatchQueue.main.asyncAfter(deadline: .now() + StuckTunnelPause.stopGrace) { [weak self] in
+            guard let self = self, self.pauses == thisPause else { return }
+            self.finish()
+        }
+    }
+
+    private func removeReminder() {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [NOTIF_STUCK_TUNNEL_REMINDER])
+        center.removeDeliveredNotifications(withIdentifiers: [NOTIF_STUCK_TUNNEL_REMINDER])
+    }
+
+    private func finish() {
+        let done = pendingDone
+        pendingDone = nil
+        done?()
+    }
 }

@@ -164,6 +164,8 @@
 		4E23D06D294724B400613D0A /* WgLoggerForExtension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E23D06B294724B400613D0A /* WgLoggerForExtension.swift */; };
 		4E23D06F2947274100613D0A /* WgLoggerForApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E23D06E2947274100613D0A /* WgLoggerForApp.swift */; };
 		4E23D07429472EB700613D0A /* BlockaPacketTunnelProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E23D07329472EB700613D0A /* BlockaPacketTunnelProvider.swift */; };
+		4E3810A22F00000100C0FFEE /* StuckTunnelMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E3810A12F00000100C0FFEE /* StuckTunnelMonitor.swift */; };
+		4E3810A32F00000100C0FFEE /* StuckTunnelMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E3810A12F00000100C0FFEE /* StuckTunnelMonitor.swift */; };
 		4E23D0782947303F00613D0A /* Error.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E23D0772947303F00613D0A /* Error.swift */; };
 		4E23D079294730E200613D0A /* TunnelsTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E23D06029409E8900613D0A /* TunnelsTracker.swift */; };
 		4E270D022A80EB1100D3484B /* Flavor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E270D012A80EB1100D3484B /* Flavor.swift */; };
@@ -857,6 +859,7 @@
 		4E23D06B294724B400613D0A /* WgLoggerForExtension.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = WgLoggerForExtension.swift; sourceTree = "<group>"; };
 		4E23D06E2947274100613D0A /* WgLoggerForApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WgLoggerForApp.swift; sourceTree = "<group>"; };
 		4E23D07329472EB700613D0A /* BlockaPacketTunnelProvider.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = BlockaPacketTunnelProvider.swift; sourceTree = "<group>"; };
+		4E3810A12F00000100C0FFEE /* StuckTunnelMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StuckTunnelMonitor.swift; sourceTree = "<group>"; };
 		4E23D07529472ED800613D0A /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		4E23D0772947303F00613D0A /* Error.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = Error.swift; sourceTree = "<group>"; };
 		4E270D012A80EB1100D3484B /* Flavor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Flavor.swift; sourceTree = "<group>"; };
@@ -1447,6 +1450,7 @@
 				4E23D07529472ED800613D0A /* Info.plist */,
 				4E23D0772947303F00613D0A /* Error.swift */,
 				4E23D07329472EB700613D0A /* BlockaPacketTunnelProvider.swift */,
+				4E3810A12F00000100C0FFEE /* StuckTunnelMonitor.swift */,
 				4E23D06B294724B400613D0A /* WgLoggerForExtension.swift */,
 				4E23D0692947238700613D0A /* NELogger.swift */,
 				4EF5E4782A39D1AE001D1FF7 /* Env.swift */,
@@ -2495,6 +2499,7 @@
 				4E23D01E293E20BC00613D0A /* PeerConfiguration.swift in Sources */,
 				4E23CFE7293DFAB300613D0A /* ErrorNotifier.swift in Sources */,
 				4E23D07429472EB700613D0A /* BlockaPacketTunnelProvider.swift in Sources */,
+				4E3810A22F00000100C0FFEE /* StuckTunnelMonitor.swift in Sources */,
 				4E23D06D294724B400613D0A /* WgLoggerForExtension.swift in Sources */,
 				4E23CFE6293DFAB300613D0A /* PacketTunnelProvider.swift in Sources */,
 				4E23CFF0293DFEE200613D0A /* x25519.c in Sources */,
@@ -2921,6 +2926,7 @@
 				4ED7516E2D635F2F00CEE82E /* PeerConfiguration.swift in Sources */,
 				4ED7516F2D635F2F00CEE82E /* ErrorNotifier.swift in Sources */,
 				4ED751702D635F2F00CEE82E /* BlockaPacketTunnelProvider.swift in Sources */,
+				4E3810A32F00000100C0FFEE /* StuckTunnelMonitor.swift in Sources */,
 				4ED751712D635F2F00CEE82E /* WgLoggerForExtension.swift in Sources */,
 				4ED751722D635F2F00CEE82E /* PacketTunnelProvider.swift in Sources */,
 				4ED751732D635F2F00CEE82E /* x25519.c in Sources */,
