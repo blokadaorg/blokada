@@ -103,3 +103,14 @@ opens the app and restores that account, the same as Settings > Restore Account 
 `APP_FLAVOR=family` targets the Family app and `ANDROID_UDID` picks a device. On the
 iOS simulator, `ACCOUNT_ID=<id> make -C ios restore-account-sim` relaunches the app
 installed by `run-*-mocked` with the account restored. Release builds ignore both.
+
+## Mac Support ("Designed for iPad")
+
+If you get provisioning profile errors when selecting Mac as target:
+
+1. **Register Mac device** (requires OTP – must be run manually):
+   ```bash
+   cd ios
+   fastlane run register_device name:"Mac Name" udid:"$(system_profiler SPHardwareDataType | grep 'Provisioning UDID' | awk '{print $3}')" team_id:"HQH5AFGB68"
+   ```
+2. **Regenerate profiles**: `make fastlane-match`
