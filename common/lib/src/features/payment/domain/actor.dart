@@ -45,6 +45,13 @@ class PaymentActor with Actor, Logging, ValueEmitter<bool> {
   late final _key = Core.get<AdaptyApiKey>();
 
   bool _adaptyInitialized = false;
+
+  /// The start could not initialise Adapty, so opening the paywall has to.
+  bool _initMissed = false;
+
+  /// Adapty must not be activated twice, and a paywall opened just when the
+  /// account arrives asks for the second time.
+  Future<void>? _initializing;
   Completer? _preloadCompleter = Completer();
   bool _isOpened = false;
   bool _isError = false; // To prevent adapty error spam loop
@@ -56,6 +63,41 @@ class PaymentActor with Actor, Logging, ValueEmitter<bool> {
 
   @override
   onStart(Marker m) async {
+    if (Core.act.isFamily) return await _init(m);
+
+    // Without a network the first start ever has no account, and Adapty may
+    // refuse. Neither may stop the start of everything that comes after this.
+    if (_accountEphemeral.present == null) {
+      log(m).w("Adapty: no account yet, initialising once there is one");
+      _missInit();
+      unawaited(_accountEphemeral.now().then((_) => _initOrMiss(m)));
+      return;
+    }
+    await _initOrMiss(m);
+  }
+
+  Future<void> _initOrMiss(Marker m) =>
+      _initializing ??= _tryInit(m).whenComplete(() => _initializing = null);
+
+  Future<void> _tryInit(Marker m) async {
+    try {
+      await _init(m);
+      _initMissed = false;
+    } catch (e, s) {
+      log(m).e(msg: "Adapty: failed initialising", err: e, stack: s);
+      _missInit();
+    }
+  }
+
+  /// Also lets a waiting [openPaymentScreen] go on.
+  void _missInit() {
+    _adaptyInitialized = false;
+    _initMissed = true;
+    _preloadCompleter?.complete();
+    _preloadCompleter = null;
+  }
+
+  Future<void> _init(Marker m) async {
     /// Wait once account is available because we need to do the init as a part
     /// of the startup sequence (meaning we have to block in this call).
     /// We want to make sure the sub restore was tried before user continues.
@@ -133,6 +175,11 @@ class PaymentActor with Actor, Logging, ValueEmitter<bool> {
       _isError = false;
       await _preloadCompleter?.future;
       try {
+        if (_initMissed) {
+          if (_accountEphemeral.present == null) throw Exception("No account yet");
+          await _initOrMiss(m);
+          if (_initMissed) throw Exception("Adapty is not initialised");
+        }
         await _channel.showPaymentScreen(m, placement, forceReload: false);
       } catch (e, s) {
         await handleScreenClosed(m, isError: true);

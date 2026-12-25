@@ -117,6 +117,10 @@ abstract class AccountRefreshStoreBase with Store, Logging, Actor, Cooldown, Emi
   AccountExpiration expiration = AccountExpiration.init();
 
   bool _initSuccessful = false;
+
+  /// The start ended without an account, so a later occasion has to get one.
+  /// False while a try runs: two at a time would create two accounts.
+  bool _startFailed = false;
   final _initDone = Completer<void>();
 
   /// Completes once the first init has loaded or created the account. A
@@ -147,9 +151,29 @@ abstract class AccountRefreshStoreBase with Store, Logging, Actor, Cooldown, Emi
       }
 
       if (!success) {
+        if (!Core.act.isFamily) {
+          // The first start ever, without a network. Thrown, it would keep all
+          // later modules from starting, and Home on "Checking" for good.
+          _startFailed = true;
+          log(m).e(msg: "No account yet, trying again on the next return", err: lastException);
+          return;
+        }
         throw lastException ?? Exception("Failed to start app for unknown reason");
       }
     });
+  }
+
+  /// Gets the account that the start could not. Does nothing otherwise. Never
+  /// throws, the next occasion tries again.
+  Future<void> retryStart(Marker m) async {
+    if (!_startFailed) return;
+    _startFailed = false;
+    try {
+      await init(m);
+    } catch (e, s) {
+      _startFailed = true;
+      log(m).e(msg: "Still no account", err: e, stack: s);
+    }
   }
 
   @action
@@ -287,6 +311,7 @@ abstract class AccountRefreshStoreBase with Store, Logging, Actor, Cooldown, Emi
 
   @action
   Future<void> onRouteChanged(StageRouteState route, Marker m) async {
+    if (_startFailed && route.isBecameForeground()) return await retryStart(m);
     if (!_initSuccessful) return;
     if (!route.isForeground()) return;
 
@@ -294,8 +319,15 @@ abstract class AccountRefreshStoreBase with Store, Logging, Actor, Cooldown, Emi
       // Refresh when entering the Settings tab, or foreground after enough time
       if (route.isBecameTab(StageTab.settings) ||
           isCooledDown(Core.config.accountRefreshCooldown)) {
-        await _account.fetch(m);
-        await syncAccount(_account.account, m);
+        try {
+          await _account.fetch(m);
+          await syncAccount(_account.account, m);
+        } catch (e, s) {
+          if (Core.act.isFamily) rethrow;
+          // The next return tries again. Thrown, it would keep the route from
+          // everyone who listens after this, like the check of Private DNS.
+          log(m).e(msg: "Failed refreshing the account", err: e, stack: s);
+        }
       } else {
         // Even when not refreshing, recheck the expiration on foreground
         expiration = expiration.update();

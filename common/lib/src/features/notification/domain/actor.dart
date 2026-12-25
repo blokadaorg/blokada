@@ -149,8 +149,15 @@ class NotificationActor with Logging, Actor {
     await weeklyOptOut.change(m, cfg.optOut);
   }
 
+  /// The listener for account changes. It never throws: called for an account
+  /// that is already known, nobody is there to catch it.
   Future<void> syncNotificationConfigFromBackendAsync(Marker m) async {
-    await syncNotificationConfigFromBackend(m);
+    try {
+      await syncNotificationConfigFromBackend(m);
+    } catch (e, s) {
+      // The next account change asks again.
+      log(m).e(msg: "Failed reading the notification settings", err: e, stack: s);
+    }
   }
 
   // Called by the Settings screen after it has mounted following a

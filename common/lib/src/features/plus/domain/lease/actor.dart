@@ -16,6 +16,10 @@ class LeaseActor with Logging, Actor, Cooldown {
 
   DateTime lastRefresh = DateTime(0);
 
+  /// Whether the leases still have to be fetched for the first time, or the last
+  /// fetch failed. A return to the app then fetches without the cooldown.
+  bool _isMissing = true;
+
   @override
   onStart(Marker m) async {
     _stage.addOnValue(routeChanged, onRouteChanged);
@@ -27,6 +31,7 @@ class LeaseActor with Logging, Actor, Cooldown {
 
   fetch(Marker m, {bool noRetry = false}) async {
     return await log(m).trace("fetch", (m) async {
+      _isMissing = true;
       final leases = await _api.getLeases(m, noRetry: noRetry);
       var mappedLeases = leases.map((it) => it.toLease).toList();
       _channel.doLeasesChanged(mappedLeases);
@@ -38,12 +43,15 @@ class LeaseActor with Logging, Actor, Cooldown {
       await _currentLease.change(m, current);
       if (current != null) {
         try {
-          await _gateway.selectGateway(current.gatewayId, m);
+          await _selectGateway(current.gatewayId, m);
 
           // Put current lease on top of the list (for UI)
           mappedLeases.removeWhere((it) => it.publicKey == current.publicKey);
           mappedLeases.insert(0, current);
           await _leases.change(m, mappedLeases);
+        } on GatewaysNotLoadedException {
+          // Says nothing about the lease: dropping it would stop a running VPN.
+          rethrow;
         } on Exception catch (e) {
           log(m).w("current lease for unknown gateway, setting to null");
           log(m).w("gateway returned: $e");
@@ -54,7 +62,19 @@ class LeaseActor with Logging, Actor, Cooldown {
         log(m).i("current lease no longer available");
       }
       markCooldown();
+      _isMissing = false;
     });
+  }
+
+  /// Loads the gateways first if an earlier try, such as the one on a start
+  /// without a network, got none.
+  Future<void> _selectGateway(GatewayId id, Marker m) async {
+    try {
+      await _gateway.selectGateway(id, m);
+    } on GatewaysNotLoadedException {
+      await _gateway.fetch(m);
+      await _gateway.selectGateway(id, m);
+    }
   }
 
   /// Leases [gatewayId] for the current keypair. Posting again for a gateway
@@ -147,17 +167,27 @@ class LeaseActor with Logging, Actor, Cooldown {
     if (route.isBecameTab(StageTab.settings) &&
         isCooledDown(Core.config.plusLeaseRefreshCooldown)) {
       return await log(m).trace("fetchLeasesSettings", (m) async {
-        await fetch(m);
+        await _refresh(m);
       });
     }
 
     // Case two: refresh when entering foreground but not too often
     if (!route.isBecameForeground()) return;
-    if (!isCooledDown(Core.config.plusLeaseRefreshCooldown)) return;
+    if (!_isMissing && !isCooledDown(Core.config.plusLeaseRefreshCooldown)) return;
 
     return await log(m).trace("fetchLeases", (m) async {
-      await fetch(m);
+      await _refresh(m);
     });
+  }
+
+  /// A failure is only logged, the next return tries again. Thrown, it would
+  /// keep the route from everyone who listens after this.
+  Future<void> _refresh(Marker m) async {
+    try {
+      await fetch(m);
+    } catch (e, s) {
+      log(m).e(msg: "Failed refreshing the leases", err: e, stack: s);
+    }
   }
 
   Lease? _findCurrentLease(String keypairPk) {
