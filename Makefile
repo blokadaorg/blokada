@@ -57,7 +57,7 @@ test-local:
 
 # Release-pipeline invariants that cannot be recovered from once broken:
 # store codes only ever go up, and the offset is applied exactly once. Needs
-# only bash, git and python3, so PR CI runs it off the self-hosted pool.
+# only bash, git, python3, ruby and node, so PR CI runs it off the self-hosted pool.
 test-scripts:
 	./scripts/test-build-number.sh
 	./scripts/test-version.sh
@@ -66,6 +66,7 @@ test-scripts:
 	./scripts/test-vitals-gate.rb
 	./scripts/test-release-pick.rb
 	./scripts/test-device-review-publish.py
+	./scripts/test-device-review-artifact.mjs
 
 # Build everything from scratch
 build:

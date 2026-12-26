@@ -28,6 +28,8 @@ influence is checked here, not trusted:
 Writes, with GH_TOKEN (the blokada-ci App, issue-tracker only): screenshots to
 the image-only release-review branch, one comment per glitch on its issues,
 and the report into the description of the milestone named after the version.
+Prints only the verdict and where the report is; --dry-run prints the report
+instead of writing anything.
 """
 
 from __future__ import annotations
@@ -330,8 +332,8 @@ def main() -> int:
 
     items = build_items(scope, review, shots)
     text = report(opts.version, opts.build, opts.date, opts.run_url, opts.smoke, items, reviewed, not_reviewed(scope))
-    print(text)
     if opts.dry_run:
+        print(text)
         return 0
 
     if not re.fullmatch(r"\d+-\d+", opts.run_id):
@@ -339,6 +341,7 @@ def main() -> int:
     # The report first: if an upload or a comment fails below, the milestone
     # must not keep an earlier run's verdict.
     write_milestone(opts.version, text)
+    print(f"{text.splitlines()[-1]}. The report is in the release milestone {opts.version}.")
     uploaded: dict[str, str] = {}
     for item in items:
         if item["result"] != "glitch":

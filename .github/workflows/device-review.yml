@@ -24,6 +24,13 @@ name: Device review
 # BLOKADA_INACTIVE_ACCOUNT_ID (as in appium-smoke.yml). Optional:
 # BLOKADA_FAMILY_ACCOUNT_ID, without which Family is not reviewed: the app
 # would keep whatever account an earlier run left on the phone.
+#
+# Required: DEVICE_REVIEW_ARTIFACT_KEY, which encrypts both artifacts. Only the
+# steps that pack or open them get it, and without it the run fails before the
+# phone is used. The job log and step summary carry the verdict, not the scope,
+# the agent's output or the report, so do not rerun with debug logging: the
+# agent action then prints its full transcript. How to open an artifact:
+# docs/release-pipeline.md, Workflow D.
 run-name: Device review of build ${{ inputs.build }}
 
 on:
@@ -148,18 +155,27 @@ jobs:
           PY
           echo "$(jq '[.prs[] | select(.pr != null and .ios != false and (.kind == "app" or .kind == "deps" or .kind == "strings"))] | length' review-input/scope.json) PRs to review on the iPhone" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Encrypt the scope
+        env:
+          REVIEW_ARTIFACT_KEY: ${{ secrets.DEVICE_REVIEW_ARTIFACT_KEY }}
+        run: node scripts/device-review-artifact.mjs encrypt review-input "$RUNNER_TEMP/review-input.enc"
+
       - uses: actions/upload-artifact@v7
         with:
           name: review-input-${{ github.run_id }}
-          path: review-input
+          path: ${{ runner.temp }}/review-input.enc
+          if-no-files-found: error
           retention-days: 30
           # A rerun keeps the run id, so it replaces the earlier attempt's artifact.
           overwrite: true
 
   # Right after resolve: every merge from here on supersedes the build on
-  # internal, and once superseded Play's API can no longer release it.
+  # internal, and once superseded Play's API can no longer release it. So the
+  # hold needs only the checked build: a resolve that failed later, such as on
+  # a missing DEVICE_REVIEW_ARTIFACT_KEY, must not leave the build to be buried.
   hold_android:
     needs: resolve
+    if: ${{ !cancelled() && needs.resolve.outputs.version != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -202,7 +218,18 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: review-input-${{ github.run_id }}
-          path: review-input
+          path: ${{ runner.temp }}
+
+      # The script comes from this workflow's commit, not the candidate, so
+      # every job packs and opens with the same one.
+      - name: Decrypt the scope
+        env:
+          REVIEW_ARTIFACT_KEY: ${{ secrets.DEVICE_REVIEW_ARTIFACT_KEY }}
+        run: |
+          set -euo pipefail
+          git fetch --quiet --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:scripts/device-review-artifact.mjs" > "$RUNNER_TEMP/device-review-artifact.mjs"
+          node "$RUNNER_TEMP/device-review-artifact.mjs" decrypt "$RUNNER_TEMP/review-input.enc" review-input
 
       - name: Bootstrap Flutter common lib
         run: make -C common build-ios
@@ -269,8 +296,7 @@ jobs:
             fi
             sleep 2
           done
-          cat "$RUNNER_TEMP/review-session.log"
-          echo "::error::the review session did not start"
+          echo "::error::the review session did not start; review-session.log is in the device-review artifact"
           exit 1
 
       - name: Review
@@ -286,6 +312,8 @@ jobs:
           # actor is github-actions[bot]; the action refuses bot actors by
           # default. Only a workflow in this repo can act as that bot.
           allowed_bots: 'github-actions[bot]'
+          # The report would put the agent's transcript in the step summary.
+          display_report: "false"
           # File tools stay inside the checkout: the runner is a Mac with a
           # login keychain and other checkouts, and what the agent reads can
           # end up in its output. dontAsk denies whatever the allow rules do
@@ -364,14 +392,17 @@ jobs:
             screenshots you took (review-<name>.png) and a short excerpt of the app log
             around it. summary is one line, under 100 characters.
 
+      # From the agent's execution log file, not the structured_output output:
+      # the runner prints a step's env to the job log. The log also exists after a
+      # failed agent run, whose output is not a review.
       - name: Save the review
         if: always()
         env:
-          OUTPUT: ${{ steps.claude.outputs.structured_output }}
+          EXECUTION_LOG: ${{ steps.claude.outcome == 'success' && steps.claude.outputs.execution_file || '' }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/device-review/shots"
-          if [ -n "$OUTPUT" ]; then printf '%s' "$OUTPUT" > "$RUNNER_TEMP/device-review/review.json"; fi
+          node "$RUNNER_TEMP/device-review-artifact.mjs" result "$EXECUTION_LOG" "$RUNNER_TEMP/device-review/review.json"
           node automation/appium/wdio/scripts/review-session.mjs send stop > /dev/null 2>&1 || true
           cp "$RUNNER_TEMP/review-session.log" "$RUNNER_TEMP/device-review/" 2>/dev/null || true
           mkdir -p "$RUNNER_TEMP/device-review/smoke"
@@ -386,11 +417,17 @@ jobs:
             fi
           done
 
+      - name: Encrypt the review
+        if: always()
+        env:
+          REVIEW_ARTIFACT_KEY: ${{ secrets.DEVICE_REVIEW_ARTIFACT_KEY }}
+        run: node "$RUNNER_TEMP/device-review-artifact.mjs" encrypt "$RUNNER_TEMP/device-review" "$RUNNER_TEMP/device-review.enc"
+
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: device-review-${{ github.run_id }}
-          path: ${{ runner.temp }}/device-review
+          path: ${{ runner.temp }}/device-review.enc
           if-no-files-found: warn
           retention-days: 30
           overwrite: true
@@ -411,13 +448,27 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: review-input-${{ github.run_id }}
-          path: review-input
+          path: ${{ runner.temp }}
 
       - uses: actions/download-artifact@v8
+        id: review
         continue-on-error: true
         with:
           name: device-review-${{ github.run_id }}
-          path: device-review
+          path: ${{ runner.temp }}
+
+      # No review artifact means the review job broke; the publish step then
+      # reports every PR unclear.
+      - name: Decrypt the scope and the review
+        env:
+          REVIEW_ARTIFACT_KEY: ${{ secrets.DEVICE_REVIEW_ARTIFACT_KEY }}
+          HAS_REVIEW: ${{ steps.review.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          node scripts/device-review-artifact.mjs decrypt "$RUNNER_TEMP/review-input.enc" review-input
+          if [ "$HAS_REVIEW" = "true" ]; then
+            node scripts/device-review-artifact.mjs decrypt "$RUNNER_TEMP/device-review.enc" device-review
+          fi
 
       - uses: actions/create-github-app-token@v3
         id: app
@@ -442,5 +493,4 @@ jobs:
           ./scripts/device-review-publish.py \
             --scope review-input/scope.json --review device-review/review.json --shots device-review/shots \
             --smoke "$SMOKE" --version "$VERSION" --build "$BUILD" \
-            --run-url "$RUN_URL" --run-id "$RUN_ID" --date "$(date -u +%F)" | tee report.txt
-          { echo '```'; cat report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            --run-url "$RUN_URL" --run-id "$RUN_ID" --date "$(date -u +%F)" | tee -a "$GITHUB_STEP_SUMMARY"
