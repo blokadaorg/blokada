@@ -149,6 +149,22 @@ jobs:
             "https://api.github.com/repos/${{ github.repository }}/statuses/$SHA" \
             -d "{\"state\":\"$state\",\"context\":\"Appium smoke\",\"description\":\"$desc\",\"target_url\":\"$RUN_URL\"}"
 
+      - name: Clean the output
+        id: clean
+        if: always()
+        env:
+          BLOKADA_ACTIVE_ACCOUNT_ID: ${{ secrets.BLOKADA_ACTIVE_ACCOUNT_ID }}
+          BLOKADA_INACTIVE_ACCOUNT_ID: ${{ secrets.BLOKADA_INACTIVE_ACCOUNT_ID }}
+        # A commit from before the script takes main's copy.
+        run: |
+          set -euo pipefail
+          script=automation/appium/wdio/scripts/clean-output.mjs
+          if [ ! -f "$script" ]; then
+            git fetch --quiet --depth=1 origin main
+            git show "FETCH_HEAD:$script" > "$script"
+          fi
+          node "$script"
+
       - name: Publish per-scenario summary
         # Renders the per-scenario JUnit results (one row per spec, with timing)
         # into the run summary. Never fails the job — the smoke step is the gate.
@@ -166,7 +182,7 @@ jobs:
           retention-days: 14
 
       - name: Upload appium smoke artifacts
-        if: always()
+        if: always() && steps.clean.outcome == 'success'
         uses: actions/upload-artifact@v7
         with:
           name: appium-smoke-${{ github.run_id }}

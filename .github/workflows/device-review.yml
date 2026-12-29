@@ -368,12 +368,21 @@ jobs:
         if: always()
         env:
           OUTPUT: ${{ steps.claude.outputs.structured_output }}
+          BLOKADA_ACTIVE_ACCOUNT_ID: ${{ secrets.BLOKADA_ACTIVE_ACCOUNT_ID }}
+          BLOKADA_INACTIVE_ACCOUNT_ID: ${{ secrets.BLOKADA_INACTIVE_ACCOUNT_ID }}
+          BLOKADA_FAMILY_ACCOUNT_ID: ${{ secrets.BLOKADA_FAMILY_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/device-review/shots"
           if [ -n "$OUTPUT" ]; then printf '%s' "$OUTPUT" > "$RUNNER_TEMP/device-review/review.json"; fi
           node automation/appium/wdio/scripts/review-session.mjs send stop > /dev/null 2>&1 || true
           cp "$RUNNER_TEMP/review-session.log" "$RUNNER_TEMP/device-review/" 2>/dev/null || true
+          script=automation/appium/wdio/scripts/clean-output.mjs
+          if [ ! -f "$script" ]; then
+            git fetch --quiet --depth=1 origin main
+            git show "FETCH_HEAD:$script" > "$script"
+          fi
+          node "$script"
           mkdir -p "$RUNNER_TEMP/device-review/smoke"
           cp automation/appium/output/junit/*.xml automation/appium/output/*.log "$RUNNER_TEMP/device-review/smoke/" 2>/dev/null || true
           # JPEG under 1 MB each: they go to the tracker's release-review branch.
