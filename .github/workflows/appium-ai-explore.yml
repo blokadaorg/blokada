@@ -76,8 +76,16 @@ jobs:
           SHOW_XCODE_LOG: "0"
         run: make appium-ai-explore APP_INSTALL=0
 
-      - name: Add AI explorer report to run summary
+      - name: Clean the output
+        id: clean
         if: always()
+        env:
+          BLOKADA_ACTIVE_ACCOUNT_ID: ${{ secrets.BLOKADA_ACTIVE_ACCOUNT_ID }}
+          BLOKADA_INACTIVE_ACCOUNT_ID: ${{ secrets.BLOKADA_INACTIVE_ACCOUNT_ID }}
+        run: node automation/appium/wdio/scripts/clean-output.mjs
+
+      - name: Add AI explorer report to run summary
+        if: always() && steps.clean.outcome == 'success'
         run: |
           if [ -f automation/appium/output/ai-explorer-report.md ]; then
             cat automation/appium/output/ai-explorer-report.md >> "$GITHUB_STEP_SUMMARY"
@@ -86,7 +94,7 @@ jobs:
           fi
 
       - name: Upload AI explorer artifacts
-        if: always()
+        if: always() && steps.clean.outcome == 'success'
         uses: actions/upload-artifact@v7
         with:
           name: appium-ai-explorer-${{ github.run_id }}
