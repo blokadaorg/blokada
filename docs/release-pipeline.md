@@ -567,7 +567,7 @@ milestone.
 Without the secret, or with one under 32 characters, the run fails before it
 uploads anything or uses the phone. The agent's step never gets the key. A
 debug rerun would print the agent's transcript, so do not use one. To open an
-artifact, with the key from the password manager:
+artifact, with the key from Secret Manager (`device-review-artifact-key`):
 
 ```bash
 gh run download RUN_ID --repo blokadaorg/blokada -n device-review-RUN_ID
