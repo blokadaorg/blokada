@@ -102,7 +102,7 @@ jobs:
         run: |
           set -euo pipefail
           blockers=$(gh api 'repos/blokadaorg/issue-tracker/issues?state=open&labels=release-blocker&per_page=20' \
-            | jq -r '.[] | select(.pull_request == null) | "#\(.number) \(.title)"')
+            | jq -r '.[] | select(.pull_request == null) | "#\(.number)"')
           if [ -n "$blockers" ]; then
             echo "blocked=true" >> "$GITHUB_OUTPUT"
             { echo "Held by release-blocker issues:"; echo "$blockers"; } >> "$GITHUB_STEP_SUMMARY"
