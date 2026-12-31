@@ -903,5 +903,8 @@
     "private dns android copied hint": "Името на хоста е копирано. Поставете го в Настройки.",
     "private dns android blokada hostname label": "Името на хоста ви в Blokada",
     "home trial day": "Ден %s от %s",
-    "home trial blocked so far": "%s блокирани до сега"
+    "home trial blocked so far": "%s блокирани до сега",
+    "notification stuck tunnel header": "No internet through Blokada Plus",
+    "notification stuck tunnel body": "This network may be blocking the VPN, for example a Wi-Fi login page at a hotel or airport. Pause protection to get online.",
+    "notification stuck tunnel action pause": "Pause protection"
 }

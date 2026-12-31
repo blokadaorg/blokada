@@ -905,4 +905,7 @@
     <string name="private_dns_android_blokada_hostname_label">Your Blokada hostname</string>
     <string name="home_trial_day">Hari ke-%s dari %s</string>
     <string name="home_trial_blocked_so_far">%s diblokir sejauh ini</string>
+    <string name="notification_stuck_tunnel_header">Tidak ada akses internet melalui Blokada Plus</string>
+    <string name="notification_stuck_tunnel_body">Jaringan ini mungkin memblokir VPN, misalnya karena halaman login Wi-Fi di hotel atau bandara. Jeda perlindungan agar dapat mengakses internet.</string>
+    <string name="notification_stuck_tunnel_action_pause">Jeda perlindungan</string>
 </resources>

@@ -905,4 +905,7 @@
     <string name="private_dns_android_blokada_hostname_label">Your Blokada hostname</string>
     <string name="home_trial_day">Denemenin %s. günü, toplam %s gün</string>
     <string name="home_trial_blocked_so_far">Şimdiye kadar %s engellendi</string>
+    <string name="notification_stuck_tunnel_header">Blokada Plus üzerinden internet bağlantısı yok</string>
+    <string name="notification_stuck_tunnel_body">Bu ağ VPN\'i engelliyor olabilir. Örneğin bir otel veya havalimanındaki Wi-Fi giriş sayfası buna neden olabilir. İnternete bağlanmak için korumayı duraklatın.</string>
+    <string name="notification_stuck_tunnel_action_pause">Korumayı duraklat</string>
 </resources>

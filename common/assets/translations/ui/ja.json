@@ -903,5 +903,8 @@
     "private dns android copied hint": "Hostname copied. Paste it in Settings.",
     "private dns android blokada hostname label": "Your Blokada hostname",
     "home trial day": "%s 日目、全 %s 日間",
-    "home trial blocked so far": "これまでに%s件をブロック"
+    "home trial blocked so far": "これまでに%s件をブロック",
+    "notification stuck tunnel header": "Blokada Plus 経由でインターネットに接続できません",
+    "notification stuck tunnel body": "ホテルや空港の Wi-Fi ログインページなどが原因で、このネットワークでは VPN がブロックされている可能性があります。インターネットに接続するには、保護を一時停止してください。",
+    "notification stuck tunnel action pause": "保護を一時停止"
 }

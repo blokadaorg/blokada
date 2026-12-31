@@ -903,5 +903,8 @@
     "private dns android copied hint": "Hostname copied. Paste it in Settings.",
     "private dns android blokada hostname label": "Your Blokada hostname",
     "home trial day": "Dzień %s z %s",
-    "home trial blocked so far": "Dotychczas zablokowano %s"
+    "home trial blocked so far": "Dotychczas zablokowano %s",
+    "notification stuck tunnel header": "Brak dostępu do internetu przez Blokadę Plus",
+    "notification stuck tunnel body": "Ta sieć może blokować VPN, na przykład z powodu strony logowania do Wi-Fi w hotelu lub na lotnisku. Wstrzymaj ochronę, aby uzyskać dostęp do internetu.",
+    "notification stuck tunnel action pause": "Wstrzymaj ochronę"
 } }

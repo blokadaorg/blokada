@@ -905,4 +905,7 @@
     <string name="private_dns_android_blokada_hostname_label">Your Blokada hostname</string>
     <string name="home_trial_day">試用第 %s 天，共 %s 天</string>
     <string name="home_trial_blocked_so_far">目前已阻擋 %s 個請求</string>
+    <string name="notification_stuck_tunnel_header">無法透過 Blokada Plus 上網</string>
+    <string name="notification_stuck_tunnel_body">此網路可能正在阻擋 VPN，例如飯店或機場的 Wi-Fi 登入頁面。請暫停防護以連上網路。</string>
+    <string name="notification_stuck_tunnel_action_pause">暫停防護</string>
 </resources>

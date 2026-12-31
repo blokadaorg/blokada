@@ -905,4 +905,7 @@
     <string name="private_dns_android_blokada_hostname_label">Your Blokada hostname</string>
     <string name="home_trial_day">Kokeilupäivä %s/%s</string>
     <string name="home_trial_blocked_so_far">%s pyyntöä estetty tähän mennessä</string>
+    <string name="notification_stuck_tunnel_header">Ei internetyhteyttä Blokada Plussan kautta</string>
+    <string name="notification_stuck_tunnel_body">Tämä verkko saattaa estää VPN-yhteyden esimerkiksi hotellin tai lentokentän Wi-Fi-verkon kirjautumissivun takia. Keskeytä suojaus, jotta pääset verkkoon.</string>
+    <string name="notification_stuck_tunnel_action_pause">Keskeytä suojaus</string>
 </resources>

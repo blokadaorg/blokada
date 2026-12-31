@@ -903,5 +903,8 @@
     "private dns android copied hint": "Hostname copied. Paste it in Settings.",
     "private dns android blokada hostname label": "Your Blokada hostname",
     "home trial day": "Denemenin %s. günü, toplam %s gün",
-    "home trial blocked so far": "Şimdiye kadar %s engellendi"
+    "home trial blocked so far": "Şimdiye kadar %s engellendi",
+    "notification stuck tunnel header": "Blokada Plus üzerinden internet bağlantısı yok",
+    "notification stuck tunnel body": "Bu ağ VPN'i engelliyor olabilir. Örneğin bir otel veya havalimanındaki Wi-Fi giriş sayfası buna neden olabilir. İnternete bağlanmak için korumayı duraklatın.",
+    "notification stuck tunnel action pause": "Korumayı duraklat"
 } }

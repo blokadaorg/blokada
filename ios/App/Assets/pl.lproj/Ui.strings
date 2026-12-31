@@ -1268,3 +1268,10 @@
 "home trial day" = "Dzień %s z %s";
 // Added after the line above. %s is how many requests were blocked since the trial started, e.g. "1,240" or "12.3K"
 "home trial blocked so far" = "Dotychczas zablokowano %s";
+
+// Android notification while Blokada Plus is on but the network blocks the VPN (a hotel or airport Wi-Fi login page, an office firewall). Title.
+"notification stuck tunnel header" = "Brak dostępu do internetu przez Blokadę Plus";
+// Body of the notification above.
+"notification stuck tunnel body" = "Ta sieć może blokować VPN, na przykład z powodu strony logowania do Wi-Fi w hotelu lub na lotnisku. Wstrzymaj ochronę, aby uzyskać dostęp do internetu.";
+// Button on the notification above. Turns protection off until the user turns it back on.
+"notification stuck tunnel action pause" = "Wstrzymaj ochronę";
