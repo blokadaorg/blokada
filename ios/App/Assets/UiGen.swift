@@ -905,6 +905,8 @@ internal enum L10n {
   internal static let notificationPermsDesc = L10n.tr("Ui", "notification perms desc", fallback: "This feature requires notifications, please switch them on for Blokada.")
   /// Enable notifications in Settings
   internal static let notificationPermsHeader = L10n.tr("Ui", "notification perms header", fallback: "Enable notifications in Settings")
+  /// Pause protection
+  internal static let notificationStuckTunnelActionPause = L10n.tr("Ui", "notification stuck tunnel action pause", fallback: "Pause protection")
   /// An update is available
   internal static let notificationUpdateHeader = L10n.tr("Ui", "notification update header", fallback: "An update is available")
   /// Please update your subscription to continue using BLOKADA+

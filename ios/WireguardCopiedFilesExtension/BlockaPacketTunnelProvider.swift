@@ -8,6 +8,27 @@ import os
 // This is our override of wg-ios that adds the ability to perform protected HTTP requests.
 class BlockaPacketTunnelProvider: PacketTunnelProvider {
     private var env = Env()
+    private lazy var stuckTunnel = StuckTunnelMonitor(readCounters: { [weak self] done in
+        self?.readRuntimeConfiguration(done)
+    })
+
+    override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
+        super.startTunnel(options: options) { error in
+            if error == nil { self.stuckTunnel.start() }
+            completionHandler(error)
+        }
+    }
+
+    override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
+        stuckTunnel.stop()
+        super.stopTunnel(with: reason, completionHandler: completionHandler)
+    }
+
+    // The upstream provider returns the WireGuard runtime config (with the
+    // byte counters) for a one byte message; its adapter is private.
+    private func readRuntimeConfiguration(_ done: @escaping (Data?) -> Void) {
+        super.handleAppMessage(Data([0]), completionHandler: done)
+    }
     
 
     private func performProtectedHttpRequest(url: String, method: String, body: String, completionHandler: @escaping ((Error?, String?) -> Void)) {
