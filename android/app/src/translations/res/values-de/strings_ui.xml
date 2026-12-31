@@ -905,4 +905,7 @@
     <string name="private_dns_android_blokada_hostname_label">Your Blokada hostname</string>
     <string name="home_trial_day">Tag %s von %s</string>
     <string name="home_trial_blocked_so_far">%s bisher blockiert</string>
+    <string name="notification_stuck_tunnel_header">Keine Internetverbindung über Blokada Plus</string>
+    <string name="notification_stuck_tunnel_body">Dieses Netzwerk blockiert möglicherweise das VPN, zum Beispiel durch eine WLAN-Anmeldeseite im Hotel oder am Flughafen. Pausiere den Schutz, um eine Internetverbindung herzustellen.</string>
+    <string name="notification_stuck_tunnel_action_pause">Schutz pausieren</string>
 </resources>

@@ -905,4 +905,7 @@
     <string name="private_dns_android_blokada_hostname_label">Your Blokada hostname</string>
     <string name="home_trial_day">A próbaidőszak %s. napja, összesen %s nap</string>
     <string name="home_trial_blocked_so_far">Eddig %s blokkolva</string>
+    <string name="notification_stuck_tunnel_header">Nincs internetkapcsolat a Blokada Plus-on keresztül</string>
+    <string name="notification_stuck_tunnel_body">Előfordulhat, hogy ez a hálózat blokkolja a VPN-t, például egy szálloda vagy repülőtér Wi-Fi-hálózatának bejelentkezési oldala miatt. Az internet eléréséhez szüneteltesd a védelmet.</string>
+    <string name="notification_stuck_tunnel_action_pause">Védelem szüneteltetése</string>
 </resources>

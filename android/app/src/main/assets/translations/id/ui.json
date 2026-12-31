@@ -903,5 +903,8 @@
     "private dns android copied hint": "Hostname copied. Paste it in Settings.",
     "private dns android blokada hostname label": "Your Blokada hostname",
     "home trial day": "Hari ke-%s dari %s",
-    "home trial blocked so far": "%s diblokir sejauh ini"
+    "home trial blocked so far": "%s diblokir sejauh ini",
+    "notification stuck tunnel header": "Tidak ada akses internet melalui Blokada Plus",
+    "notification stuck tunnel body": "Jaringan ini mungkin memblokir VPN, misalnya karena halaman login Wi-Fi di hotel atau bandara. Jeda perlindungan agar dapat mengakses internet.",
+    "notification stuck tunnel action pause": "Jeda perlindungan"
 } }

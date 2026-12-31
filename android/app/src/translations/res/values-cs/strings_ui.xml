@@ -905,4 +905,7 @@
     <string name="private_dns_android_blokada_hostname_label">Your Blokada hostname</string>
     <string name="home_trial_day">Den %s z %s</string>
     <string name="home_trial_blocked_so_far">Zatím zablokováno %s</string>
+    <string name="notification_stuck_tunnel_header">Přes Blokada Plus se nelze připojit k internetu</string>
+    <string name="notification_stuck_tunnel_body">Tato síť může blokovat VPN, například kvůli přihlašovací stránce k Wi-Fi v hotelu nebo na letišti. Chcete-li se připojit k internetu, pozastavte ochranu.</string>
+    <string name="notification_stuck_tunnel_action_pause">Pozastavit ochranu</string>
 </resources>

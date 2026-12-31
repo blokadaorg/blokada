@@ -905,4 +905,7 @@
     <string name="private_dns_android_blokada_hostname_label">Your Blokada hostname</string>
     <string name="home_trial_day">Ziua %s din %s</string>
     <string name="home_trial_blocked_so_far">%s blocate până acum</string>
+    <string name="notification_stuck_tunnel_header">Fără internet prin Blokada Plus</string>
+    <string name="notification_stuck_tunnel_body">Această rețea ar putea bloca VPN-ul, de exemplu printr-o pagină de conectare la Wi-Fi într-un hotel sau aeroport. Pune protecția pe pauză pentru a te conecta la internet.</string>
+    <string name="notification_stuck_tunnel_action_pause">Pune protecția pe pauză</string>
 </resources>

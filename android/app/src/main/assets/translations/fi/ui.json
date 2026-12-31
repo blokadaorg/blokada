@@ -903,5 +903,8 @@
     "private dns android copied hint": "Hostname copied. Paste it in Settings.",
     "private dns android blokada hostname label": "Your Blokada hostname",
     "home trial day": "Kokeilupäivä %s/%s",
-    "home trial blocked so far": "%s pyyntöä estetty tähän mennessä"
+    "home trial blocked so far": "%s pyyntöä estetty tähän mennessä",
+    "notification stuck tunnel header": "Ei internetyhteyttä Blokada Plussan kautta",
+    "notification stuck tunnel body": "Tämä verkko saattaa estää VPN-yhteyden esimerkiksi hotellin tai lentokentän Wi-Fi-verkon kirjautumissivun takia. Keskeytä suojaus, jotta pääset verkkoon.",
+    "notification stuck tunnel action pause": "Keskeytä suojaus"
 } }

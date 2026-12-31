@@ -903,5 +903,8 @@
     "private dns android copied hint": "Hostname copied. Paste it in Settings.",
     "private dns android blokada hostname label": "Your Blokada hostname",
     "home trial day": "Dia %s de %s",
-    "home trial blocked so far": "%s pedidos bloqueados até agora"
+    "home trial blocked so far": "%s pedidos bloqueados até agora",
+    "notification stuck tunnel header": "Sem acesso à internet pelo Blokada Plus",
+    "notification stuck tunnel body": "Esta rede pode estar bloqueando a VPN, por exemplo, por meio de uma página de login do Wi-Fi de um hotel ou aeroporto. Pause a proteção para acessar a internet.",
+    "notification stuck tunnel action pause": "Pausar a proteção"
 } }

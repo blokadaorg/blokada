@@ -903,5 +903,8 @@
     "private dns android copied hint": "Hostname copied. Paste it in Settings.",
     "private dns android blokada hostname label": "Your Blokada hostname",
     "home trial day": "Ziua %s din %s",
-    "home trial blocked so far": "%s blocate până acum"
+    "home trial blocked so far": "%s blocate până acum",
+    "notification stuck tunnel header": "Fără internet prin Blokada Plus",
+    "notification stuck tunnel body": "Această rețea ar putea bloca VPN-ul, de exemplu printr-o pagină de conectare la Wi-Fi într-un hotel sau aeroport. Pune protecția pe pauză pentru a te conecta la internet.",
+    "notification stuck tunnel action pause": "Pune protecția pe pauză"
 } }

@@ -1269,3 +1269,10 @@
 "home trial day" = "A próbaidőszak %s. napja, összesen %s nap";
 // Added after the line above. %s is how many requests were blocked since the trial started, e.g. "1,240" or "12.3K"
 "home trial blocked so far" = "Eddig %s blokkolva";
+
+// Android notification while Blokada Plus is on but the network blocks the VPN (a hotel or airport Wi-Fi login page, an office firewall). Title.
+"notification stuck tunnel header" = "Nincs internetkapcsolat a Blokada Plus-on keresztül";
+// Body of the notification above.
+"notification stuck tunnel body" = "Előfordulhat, hogy ez a hálózat blokkolja a VPN-t, például egy szálloda vagy repülőtér Wi-Fi-hálózatának bejelentkezési oldala miatt. Az internet eléréséhez szüneteltesd a védelmet.";
+// Button on the notification above. Turns protection off until the user turns it back on.
+"notification stuck tunnel action pause" = "Védelem szüneteltetése";

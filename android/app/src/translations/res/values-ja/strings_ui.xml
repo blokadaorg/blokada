@@ -905,4 +905,7 @@
     <string name="private_dns_android_blokada_hostname_label">Your Blokada hostname</string>
     <string name="home_trial_day">%s 日目、全 %s 日間</string>
     <string name="home_trial_blocked_so_far">これまでに%s件をブロック</string>
+    <string name="notification_stuck_tunnel_header">Blokada Plus 経由でインターネットに接続できません</string>
+    <string name="notification_stuck_tunnel_body">ホテルや空港の Wi-Fi ログインページなどが原因で、このネットワークでは VPN がブロックされている可能性があります。インターネットに接続するには、保護を一時停止してください。</string>
+    <string name="notification_stuck_tunnel_action_pause">保護を一時停止</string>
 </resources>
