@@ -344,9 +344,14 @@ abstract class AppStartStoreBase with Store, Logging, Actor {
     return false;
   }
 
+  /// Ends a pause, also as the scheduler's job when a timed one runs out. On a
+  /// failure, as without a network, the app is again what it was before: left at
+  /// `reconfiguring` it would show progress with nothing to tap.
   @action
   Future<bool> unpauseApp(Marker m) async {
     await log(m).trace("unpauseApp", (m) async {
+      final wasPausedFor = pausedFor;
+      final wasPausedUntil = pausedUntil;
       // A late cloud pause after this unpause would leave the cloud paused
       // under an active app: stop retrying and let an attempt in flight end.
       _unpausing++;
@@ -399,7 +404,22 @@ abstract class AppStartStoreBase with Store, Logging, Actor {
         _permStore.askNotificationPermissions(m); // V6 only
         rethrow;
       } catch (e) {
-        await _permStore.syncPerms(m);
+        try {
+          await _permStore.syncPerms(m);
+        } finally {
+          if (!Core.act.isFamily) {
+            // The scheduler still ends a pause that has time left, unless the
+            // cloud ended it before the VPN failed.
+            if (_device.pausedForSeconds > 0 &&
+                wasPausedUntil != null &&
+                wasPausedUntil.isAfter(DateTime.now())) {
+              pausedFor = wasPausedFor;
+              pausedUntil = wasPausedUntil;
+            }
+            // Read now: another unpause may have succeeded meanwhile.
+            await _app.appPaused(_app.conditions.appPaused, m);
+          }
+        }
         rethrow;
       } finally {
         _unpausing--;

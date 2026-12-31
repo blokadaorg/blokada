@@ -255,7 +255,7 @@ class Modules with Logging {
           await legacyDevice.start(m);
         }
 
-        await mod.start(m);
+        await _startModule(mod, m);
 
         // Hack to be refactored
         if (mod.runtimeType == AccountModule) {
@@ -266,9 +266,36 @@ class Modules with Logging {
       });
     }
 
+    await _readPermsWithoutDevice(m);
+
     await _appStart.startApp(m); // TODO: refactor this
 
     log(m).t("All modules started");
+  }
+
+  /// A module that fails to start, as without a network, must not take the later
+  /// ones with it: Home would show progress until the app is killed. Family keeps
+  /// its own start.
+  Future<void> _startModule(Module mod, Marker m) async {
+    if (Core.act.isFamily) return await mod.start(m);
+    try {
+      await mod.start(m);
+    } catch (e, s) {
+      log(m).e(msg: "Failed starting ${mod.runtimeType}", err: e, stack: s);
+    }
+  }
+
+  /// The permissions are normally read when the device arrives, before the app
+  /// status settles. Without a network it did not, and read later they would
+  /// look as if just granted: a Plus account would get the list of locations on
+  /// every such start.
+  Future<void> _readPermsWithoutDevice(Marker m) async {
+    if (Core.act.isFamily || _deviceStore.cloudEnabled != null) return;
+    try {
+      await Core.get<PlatformPermActor>().syncPerms(m);
+    } catch (e, s) {
+      log(m).e(msg: "Failed reading permissions", err: e, stack: s);
+    }
   }
 
   Future<void> _startCoreBootstrap(Marker m, AppLaunchContext launchContext) async {

@@ -61,21 +61,40 @@ class PlusActor with Logging, Actor {
         );
       });
 
-      await _gateway.fetch(m);
-      try {
-        await _gateway.load(m);
-      } on Exception catch (e) {
-        log(m).w("current gateway unknown, setting to null");
-        log(m).w("gateway returned: $e");
-        // Gateway will be null, which triggers reactToPlusLost via onChange listener
-      }
-
-      if (_account.type == AccountType.plus) {
-        await _lease.fetch(m);
-      }
+      await _loadGatewayAndLease(m);
 
       _app.addOn(appStatusChanged, reactToAppStatus);
     });
+  }
+
+  /// Never throws: the other modules start after this one, and Home stays on
+  /// "Checking" until all of them have. What is missing without a network,
+  /// [LeaseActor] and [GatewayActor] fetch on the next return to the app, and
+  /// switching the VPN on fetches it as well. Until then nothing is dropped, so
+  /// a VPN that runs goes on running.
+  Future<void> _loadGatewayAndLease(Marker m) async {
+    if (_account.account == null) {
+      // The first start ever, offline. The API would wait for an account.
+      log(m).w("no account yet, not loading gateways");
+      return;
+    }
+
+    try {
+      await _gateway.load(m);
+    } on GatewaysNotLoadedException {
+      // The leases need the gateways, and would fail for the same reason.
+      log(m).w("gateways could not be loaded, trying again on the next return");
+      return;
+    } on Exception catch (e) {
+      log(m).w("current gateway unknown: $e");
+    }
+
+    if (_account.type != AccountType.plus) return;
+    try {
+      await _lease.fetch(m);
+    } catch (e, s) {
+      log(m).e(msg: "Failed fetching leases, trying again on the next return", err: e, stack: s);
+    }
   }
 
   newPlus(GatewayId id, Marker m) async {
