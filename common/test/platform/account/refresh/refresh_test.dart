@@ -7,6 +7,7 @@ import 'package:common/src/platform/account/account.dart';
 import 'package:common/src/platform/account/api.dart';
 import 'package:common/src/platform/account/refresh/json.dart';
 import 'package:common/src/platform/account/refresh/refresh.dart';
+import 'package:common/src/platform/account/restore/restore.dart';
 import 'package:common/src/platform/stage/channel.pg.dart';
 import 'package:common/src/platform/stage/stage.dart';
 import 'package:common/src/features/plus/domain/plus.dart';
@@ -24,6 +25,7 @@ import '../../../tools.dart';
   MockSpec<StageStore>(),
   MockSpec<Persistence>(),
   MockSpec<PlusActor>(),
+  MockSpec<AccountRestoreKey>(),
 ])
 import 'refresh_test.mocks.dart';
 
@@ -149,6 +151,114 @@ void main() {
         await subject.init(m);
         await Future<void>.delayed(Duration.zero);
         expect(done, true);
+      });
+    });
+
+    group("restoreKey", () {
+      // A fresh Android install with no stored account, as on a new phone
+      // that Auto Backup did not cover.
+      Future<(_TestAccountStore, MockAccountRestoreKey)> freshAndroid() async {
+        Core.act = ActScreenplay(ActScenario.test, Flavor.v6, PlatformType.android);
+        final account = _TestAccountStore();
+        when(account.load(any)).thenThrow(Exception("No existing account"));
+        when(account.createAccount(any)).thenAnswer((_) async {
+          account.account = _accountState(
+            id: "newnewnewnew",
+            activeUntil: DateTime.now(),
+            type: AccountType.libre,
+            active: false,
+          );
+        });
+        Core.register<AccountStore>(account);
+        final restoreKey = MockAccountRestoreKey();
+        Core.register<AccountRestoreKey>(restoreKey);
+        Core.register<StageStore>(MockStageStore());
+        Core.register<Scheduler>(MockScheduler());
+        Core.register<NotificationActor>(MockNotificationActor());
+        Core.register<Persistence>(MockPersistence());
+        return (account, restoreKey);
+      }
+
+      test("willRestoreAccountFromKeyInsteadOfCreatingOne", () async {
+        await withTrace((m) async {
+          final (account, restoreKey) = await freshAndroid();
+          when(restoreKey.read(any)).thenAnswer((_) async => Fixtures.accountId);
+          when(account.restoreFromKey(Fixtures.accountId, any)).thenAnswer((_) async {
+            account.account = _accountState(
+              activeUntil: DateTime.now().add(const Duration(days: 30)),
+              type: AccountType.cloud,
+              active: true,
+            );
+          });
+
+          final subject = AccountRefreshStore();
+          await subject.init(m);
+
+          verify(account.restoreFromKey(Fixtures.accountId, any)).called(1);
+          verifyNever(account.createAccount(any));
+          verifyNever(restoreKey.clear(any));
+          verify(restoreKey.sync(any)).called(1);
+          expect(subject.expiration.status, AccountStatus.active);
+        });
+      });
+
+      test("willCreateAccountWhenThereIsNoKey", () async {
+        await withTrace((m) async {
+          final (account, restoreKey) = await freshAndroid();
+          when(restoreKey.read(any)).thenAnswer((_) async => null);
+
+          await AccountRefreshStore().init(m);
+
+          verifyNever(account.restoreFromKey(any, any));
+          verify(account.createAccount(any)).called(1);
+        });
+      });
+
+      for (final error in [HttpCodeException(404, "gone"), InvalidAccountId()]) {
+        test("willDropKeyAndCreateAccountOn${error.runtimeType}", () async {
+          await withTrace((m) async {
+            final (account, restoreKey) = await freshAndroid();
+            when(restoreKey.read(any)).thenAnswer((_) async => Fixtures.accountId);
+            when(account.restoreFromKey(any, any)).thenThrow(error);
+
+            await AccountRefreshStore().init(m);
+
+            verify(restoreKey.clear(any)).called(1);
+            verify(account.createAccount(any)).called(1);
+          });
+        });
+      }
+
+      test("willNotCreateAccountWhenRestoreFailsOffline", () async {
+        await withTrace((m) async {
+          final (account, restoreKey) = await freshAndroid();
+          when(restoreKey.read(any)).thenAnswer((_) async => Fixtures.accountId);
+          when(account.restoreFromKey(any, any)).thenThrow(Exception("offline"));
+
+          await expectLater(AccountRefreshStore().init(m), throwsException);
+
+          // Startup retries; a new account now would replace the user's own.
+          verifyNever(restoreKey.clear(any));
+          verifyNever(account.createAccount(any));
+        });
+      });
+
+      test("willNotReadKeyWhenAccountIsStored", () async {
+        await withTrace((m) async {
+          final (account, restoreKey) = await freshAndroid();
+          when(account.load(any)).thenAnswer((_) async {
+            account.account = _accountState(
+              activeUntil: DateTime.now().add(const Duration(days: 30)),
+              type: AccountType.cloud,
+              active: true,
+            );
+          });
+
+          await AccountRefreshStore().init(m);
+
+          verifyNever(restoreKey.read(any));
+          verify(restoreKey.sync(any)).called(1);
+        });
       });
     });
 
