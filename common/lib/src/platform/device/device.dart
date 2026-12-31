@@ -14,6 +14,11 @@ part 'device.g.dart';
 
 final deviceChanged = EmitterEvent<DeviceTag>("deviceChanged");
 
+/// The lists the server gave no longer apply: the account changed, or stopped
+/// being freemium. Whatever was derived from them must be dropped, or it could
+/// be saved over the lists of the account that is active now. v6 only.
+final deviceForgotten = EmitterEvent<bool>("deviceForgotten");
+
 typedef DeviceTag = String;
 typedef DeviceRetention = String;
 
@@ -64,8 +69,24 @@ abstract class DeviceStoreBase with Store, Logging, Actor, Cooldown, Emitter {
   DateTime? _lastDeviceFetch;
   String? _lastAccountId;
 
+  // The device was last requested while freemium, when the API answers with a
+  // sample.
+  bool _isSample = false;
+
+  // The account [lists] were fetched for.
+  String? _listsAccountId;
+
+  /// Set by the legacy filter actor: true when [lists] could not be mapped to a
+  /// selection, so the next refresh must not be skipped by the cache. It is only
+  /// asked on a refresh, so it starts none by itself.
+  bool Function()? needsRetry;
+
+  // Counts how often the lists were forgotten, so a request started before that
+  // does not bring the old ones back when it completes.
+  int _forgotten = 0;
+
   DeviceStoreBase() {
-    willAcceptOn([deviceChanged]);
+    willAcceptOn([deviceChanged, deviceForgotten]);
 
     _stage.addOnValue(routeChanged, onRouteChanged);
     _account.addOn(accountChanged, onAccountChanged);
@@ -127,6 +148,12 @@ abstract class DeviceStoreBase with Store, Logging, Actor, Cooldown, Emitter {
   Future<void> fetch(Marker m, {bool force = false}) async {
     if (Core.act.isFamily) return;
 
+    if (_isSample && !_account.isFreemium) {
+      // Upgraded: the sample's lists are not the account's.
+      log(m).i("no longer freemium, dropping the sample device");
+      await _forgetLists(m);
+    }
+
     if (!force && _isCacheValid()) {
       log(m).i("device fetch skipped (cache hit)");
       return;
@@ -135,13 +162,22 @@ abstract class DeviceStoreBase with Store, Logging, Actor, Cooldown, Emitter {
     return await log(m).trace("fetch", (m) async {
       log(m).pair("tagBeforeFetch", deviceTag);
 
+      // Set before the request, so an upgrade while it runs is noticed too.
+      _isSample = _account.isFreemium;
+      final forgotten = _forgotten;
+      final accountId = _account.account?.id;
       final device = await _api.getDevice(m);
       // A pause that ended anywhere (resumed, timer ran out) is no longer
       // ours; the next one may come from another device.
-      if (!device.paused) await _recordPauseOrigin(m, false);
+      if (!device.paused && forgotten == _forgotten) await _recordPauseOrigin(m, false);
+      if (forgotten != _forgotten) {
+        log(m).i("device lists were forgotten meanwhile, dropping the response");
+        return;
+      }
       pausedForSeconds = device.pausedForSeconds;
       cloudEnabled = !device.paused;
       lists = device.lists;
+      _listsAccountId = accountId;
       safeSearch = device.safeSearch;
       retention = device.retention;
       deviceTag = device.deviceTag;
@@ -151,6 +187,8 @@ abstract class DeviceStoreBase with Store, Logging, Actor, Cooldown, Emitter {
       lastRefresh = now;
       _lastAccountId = _account.account?.id;
       await _publishBootstrapIdentity(m);
+      // Forgotten while that was stored: there is no device to announce.
+      if (forgotten != _forgotten) return;
 
       log(m).pair("pausedForSeconds", pausedForSeconds);
       log(m).pair("tagAfterFetch", deviceTag);
@@ -212,7 +250,10 @@ abstract class DeviceStoreBase with Store, Logging, Actor, Cooldown, Emitter {
     return await log(m).trace("setLists", (m) async {
       log(m).pair("lists", lists);
       log(m).pair("safeSearch", safeSearch);
+      final forgotten = _forgotten;
       await _api.putDevice(m, lists: lists, safeSearch: safeSearch);
+      // Saved, but for an account that is not the current one any more.
+      if (forgotten != _forgotten) return true;
       this.lists = lists;
       if (safeSearch != null) this.safeSearch = safeSearch;
       try {
@@ -249,11 +290,15 @@ abstract class DeviceStoreBase with Store, Logging, Actor, Cooldown, Emitter {
   Future<void> onAccountChanged(Marker m) async {
     final id = _account.account?.id;
     if (id == null) return;
-    if (id == _lastAccountId) {
+    // After an upgrade the id is the same, but fetch replaces the sample.
+    final upgraded = _isSample && !_account.isFreemium;
+    if (id == _lastAccountId && !upgraded) {
       await _publishBootstrapIdentity(m);
       log(m).i("account id unchanged, skipping device refresh");
       return;
     }
+    // Before the fetch, so nothing of the previous account is saved to this one.
+    if (_lastAccountId != null && id != _lastAccountId) await _forgetLists(m);
     _lastAccountId = id;
     return await log(m).trace("onAccountChanged", (m) async {
       await fetch(m, force: true);
@@ -265,10 +310,29 @@ abstract class DeviceStoreBase with Store, Logging, Actor, Cooldown, Emitter {
     final id = _account.account?.id;
     _lastAccountId = id;
     deviceTag = null;
+    // [onAccountChanged] runs first and usually has fetched this account's
+    // lists already; forgetting those would lose a change made since. The
+    // request was sent for this account, because AccountActor listens before
+    // this store and has set the id the API uses.
+    if (id == null || lists == null || _listsAccountId != id) await _forgetLists(m);
     await _bootstrapIdentity.change(m, null);
     // A pause issued under the previous account says nothing about this one.
     await _recordPauseOrigin(m, null);
     await fetch(m, force: true);
+  }
+
+  /// Drops the lists the server gave, so that when the fetch that follows
+  /// fails, a selection derived from them cannot be saved ([deviceForgotten]).
+  /// Family keeps its lists in profiles, so nothing is forgotten there.
+  Future<void> _forgetLists(Marker m) async {
+    if (Core.act.isFamily) return;
+    _forgotten++;
+    _isSample = false;
+    lists = null;
+    safeSearch = null;
+    _listsAccountId = null;
+    _lastDeviceFetch = null; // The next fetch must not be skipped.
+    await emit(deviceForgotten, true, m);
   }
 
   Future<bool> restoreBootstrapIdentity(BootstrapIdentity? identity, Marker m) async {
@@ -324,6 +388,7 @@ abstract class DeviceStoreBase with Store, Logging, Actor, Cooldown, Emitter {
 
   bool _isCacheValid() {
     if (deviceTag == null || _lastDeviceFetch == null) return false;
+    if (needsRetry?.call() ?? false) return false;
     return DateTime.now().difference(_lastDeviceFetch!) < _deviceCacheTtl;
   }
 
