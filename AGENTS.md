@@ -250,3 +250,5 @@ that is modified.
 ## Appium smoke tests
 
 `make appium-test` (iOS device, about a minute; `IOS_DEVICE_NAME` or `IOS_UDID` picks the device) and `make appium-test-android` (emulator, after `make build-android-six-debug`). Results land in `automation/appium/output/`. Shared flows pick selectors in `automation/appium/wdio/src/support/platform.ts`; keep the iOS paths unchanged when editing them. Setup: `automation/appium/README.md`.
+
+A PR with a `### Verify` section in its description gets a test drive on the CI iPhone after the smoke, reported as a PR comment and the `Test drive` status. If you cannot run the app, write public-safe steps there and read the result to verify your own PR. Details: "Test drive on PRs" in `automation/appium/README.md`; the `test-drive` skill does the same on a local phone.
