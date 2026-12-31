@@ -66,6 +66,15 @@ class BlurBackgroundState extends State<BlurBackground> with TickerProviderState
     super.dispose();
   }
 
+  /// Undoes [animateToClose], also halfway, for a screen that has to stay after
+  /// all, like the lock screen when the app is left while it fades out.
+  void animateToOpen() {
+    _ctrlBlur.forward();
+    setState(() {
+      _opacity = 1.0;
+    });
+  }
+
   animateToClose({bool? canClose}) {
     if (canClose ?? true) {
       // End of this animation will call the route change

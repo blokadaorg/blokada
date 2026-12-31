@@ -20,7 +20,7 @@ class LockScreen extends StatefulWidget {
 }
 
 class _LockScreenState extends State<LockScreen>
-    with TickerProviderStateMixin, Logging, Disposables {
+    with TickerProviderStateMixin, WidgetsBindingObserver, Logging, Disposables {
   final _stage = Core.get<StageStore>();
 
   final _lock = Core.get<LockActor>();
@@ -48,6 +48,10 @@ class _LockScreenState extends State<LockScreen>
 
     disposeLater(_hasPin.onChange.listen(rebuild));
     disposeLater(_isLocked.onChange.listen(rebuild));
+    disposeLater(_isLocked.onChange.listen((it) {
+      if (it.now) _stayLocked();
+    }));
+    WidgetsBinding.instance.addObserver(this);
 
     _ctrlShake = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 200))
@@ -92,9 +96,38 @@ class _LockScreenState extends State<LockScreen>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _iconTimer?.cancel();
     disposeAll();
     super.dispose();
+  }
+
+  /// Clears the typed digits whenever the app is left: whoever opens it next may
+  /// be someone else, and a PIN still filled in would be one slide from
+  /// unlocking. Any state but resumed counts, since Android reports a paused
+  /// app as inactive.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    if (state != AppLifecycleState.resumed) _forgetDigits();
+  }
+
+  /// Clears the keypad too: it ignores taps while it still holds a full PIN.
+  void _forgetDigits() {
+    setState(() {
+      _keypadCtrl.clear();
+      _digitsEntered = 0;
+      _pinEntered = null;
+      _pinConfirmed = null;
+    });
+  }
+
+  /// Brings the lock screen back when the app locked again during its fade out,
+  /// ready for the PIN to be typed anew.
+  void _stayLocked() {
+    _forgetDigits();
+    setState(() => _dismissing = false);
+    bgStateKey.currentState?.animateToOpen();
   }
 
   _checkPin(String pin) async {
@@ -191,7 +224,10 @@ class _LockScreenState extends State<LockScreen>
     });
   }
 
+  /// Runs at the end of the fade out. The fade may have begun before the app
+  /// locked again, so it must not take the lock away then.
   _cancel() async {
+    if (_isLocked.now) return _stayLocked();
     log(Markers.userTap).trace("tappedCancel", (m) async {
       await _stage.dismissModal(m);
     });
@@ -333,10 +369,14 @@ class _LockScreenState extends State<LockScreen>
                     child: SlideAction(
                       key: _slideUnlockKey,
                       onSubmit: () {
-                        setState(() {
-                          _pinConfirmed = _pinEntered;
-                        });
-                        _checkPin(_pinEntered ?? "");
+                        // Null when the app was left before the slider finished:
+                        // nothing to check, and no wrong attempt either.
+                        if (_pinEntered != null) {
+                          setState(() {
+                            _pinConfirmed = _pinEntered;
+                          });
+                          _checkPin(_pinEntered!);
+                        }
                         Future.delayed(
                           const Duration(seconds: 1),
                           () => _slideUnlockKey.currentState?.reset(),

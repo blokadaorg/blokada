@@ -19,6 +19,10 @@ final _background = StageRoute(path: "", tab: StageTab.background, payload: null
 
 const _afterDismissWait = Duration(milliseconds: 1000);
 
+// How long locking again waits for a lock dismissal the native side has not
+// confirmed. A confirmation normally takes a few milliseconds.
+const _lockDismissTimeout = Duration(milliseconds: 1000);
+
 class StageRoute {
   final String path;
   final StageTab tab;
@@ -168,6 +172,14 @@ abstract class StageStoreBase with Store, Logging, Actor, ValueEmitter<StageRout
   StageModal? _waitingOnModal;
   Completer? _modalCompleter;
   Completer? _dismissModalCompleter;
+
+  // Completes once the modal being dismissed is off the route, unlike
+  // _dismissModalCompleter, which completes just before that.
+  Completer? _modalGoneCompleter;
+
+  // True after giving up on a lock dismissal, until its late confirmation comes
+  // or another dismissal starts. That confirmation must not take the lock away.
+  bool _lockDismissalAbandoned = false;
 
   StageStoreBase() {
     willAcceptOnValue(routeChanged);
@@ -331,6 +343,18 @@ abstract class StageStoreBase with Store, Logging, Actor, ValueEmitter<StageRout
   Future<void> showModal(StageModal modal, Marker m) async {
     return await log(m).trace("showModal", (m) async {
       log(m).i("modal: $modal");
+      // A lock that is being dismissed still counts as shown. Without waiting,
+      // locking again in that moment does nothing and the app stays open.
+      if (modal == StageModal.lock && route.modal == modal) {
+        // This runs inside setBackground, and the next setForeground waits for
+        // that. A confirmation that never comes must not block both for good,
+        // so after a while the dismissal is given up and the lock just stays.
+        await _modalGoneCompleter?.future.timeout(_lockDismissTimeout, onTimeout: () {
+          log(m).w("lock dismissal not confirmed, keeping the lock");
+          _abandonLockDismissal();
+        });
+      }
+
       if (route.modal != modal) {
         if (!isReady || (!_isForeground && !_modalIsException(modal))) {
           _modalToShow = modal;
@@ -363,6 +387,16 @@ abstract class StageStoreBase with Store, Logging, Actor, ValueEmitter<StageRout
     });
   }
 
+  /// Gives up on the pending lock dismissal, so the lock stays on the route and
+  /// the next unlock can dismiss it anew.
+  void _abandonLockDismissal() {
+    final pending = _dismissModalCompleter;
+    _dismissModalCompleter = null;
+    _modalGoneCompleter = null;
+    _lockDismissalAbandoned = true;
+    if (pending != null && !pending.isCompleted) pending.complete();
+  }
+
   @action
   Future<void> modalShown(StageModal modal, Marker m) async {
     return await log(m).trace("modalShown", (m) async {
@@ -382,14 +416,33 @@ abstract class StageStoreBase with Store, Logging, Actor, ValueEmitter<StageRout
           return;
         }
 
-        _dismissModalCompleter = Completer();
-        // await setReady(false);
-        await _ops.doDismissModal();
-        await _dismissModalCompleter?.future;
-        // await setReady(true);
-        _dismissModalCompleter = null;
+        _lockDismissalAbandoned = false;
+        final confirmed = _dismissModalCompleter = Completer();
+        final modalGone = _modalGoneCompleter = Completer();
+        final Future<void> updated;
+        try {
+          // await setReady(false);
+          await _ops.doDismissModal();
+          await confirmed.future;
+          // Given up in the meantime, see _abandonLockDismissal.
+          if (_dismissModalCompleter != confirmed) return;
+          // await setReady(true);
+          _dismissModalCompleter = null;
 
-        await _updateModal(null, m);
+          // Takes the modal off the route right away, then tells the listeners,
+          // which may take long: a waiting lock must not wait for them.
+          updated = _updateModal(null, m);
+        } catch (_) {
+          // The lock stays, so the next unlock must be able to dismiss it.
+          if (route.modal == StageModal.lock && _dismissModalCompleter == confirmed) {
+            _dismissModalCompleter = null;
+          }
+          rethrow;
+        } finally {
+          if (_modalGoneCompleter == modalGone) _modalGoneCompleter = null;
+          modalGone.complete();
+        }
+        await updated;
       } else {
         await _ops.doDismissModal();
       }
@@ -399,6 +452,12 @@ abstract class StageStoreBase with Store, Logging, Actor, ValueEmitter<StageRout
   @action
   Future<void> modalDismissed(Marker m) async {
     return await log(m).trace("modalDismissed", (m) async {
+      if (_dismissModalCompleter == null && _lockDismissalAbandoned) {
+        _lockDismissalAbandoned = false;
+        log(m).w("late confirmation of a lock dismissal, ignoring");
+        return;
+      }
+
       if (_dismissModalCompleter == null && route.modal != null) {
         await _updateModal(null, m);
       } else {
@@ -407,7 +466,7 @@ abstract class StageStoreBase with Store, Logging, Actor, ValueEmitter<StageRout
     });
   }
 
-  _updateModal(StageModal? modal, Marker m) async {
+  Future<void> _updateModal(StageModal? modal, Marker m) async {
     route = route.newModal(modal);
     await emitValue(routeChanged, route, m);
     await _actOnModal(modal, m);

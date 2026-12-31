@@ -108,8 +108,10 @@ class LockActor with Logging, Actor {
     if (_hasPin.now) {
       return await log(m).trace("autoLockOnBackground", (m) async {
         await _stage.setRoute("home", m);
-        await _stage.showModal(StageModal.lock, m);
+        // Lock before showing: a lock screen still fading out stays only if the
+        // app is locked, and showing it again may have to wait for the stage.
         await lock(m, _existingPin.present!);
+        await _stage.showModal(StageModal.lock, m);
       });
     }
   }
