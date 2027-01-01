@@ -137,7 +137,7 @@ jobs:
     # Covers the release-pipeline invariants that are expensive once broken:
     # monotonic store version codes, the offset applied exactly once, and the
     # App Store state table that decides whether a promote run may start.
-    # bash + git + python3 + ruby only -- all preinstalled on ubuntu-latest.
+    # bash + git + python3 + ruby + node only -- all preinstalled on ubuntu-latest.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: changes
